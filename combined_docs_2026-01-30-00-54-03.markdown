@@ -1,0 +1,3966 @@
+# File: onyx-remote.html
+
+        // Fixture Control Functions - ONYX Command Line Interface
+        function updateFixtureAttribute(attribute, value, valueDisplayId) {
+            const percentage = Math.round((value / 255) * 100);
+            document.getElementById(valueDisplayId).textContent = percentage + '%';
+            
+            // Send to selected fixtures using ONYX command line
+            if (selectedFixtures.size > 0) {
+                sendOnyxFixtureCommand(Array.from(selectedFixtures), attribute, percentage);
+                log(`Updated ${attribute} to ${percentage}% for ${selectedFixtures.size} fixtures`, 'info');
+            }
+        }
+
+        function sendOnyxFixtureCommand(fixtureIds, attribute, value) {
+            // Use ONYX command line syntax for fixture control
+            const fixtureList = fixtureIds.join(' THRU ');
+            let command = '';
+            
+            switch (attribute) {
+                case 'intensity':
+                    command = `FIXTURE ${fixtureList} INTENSITY ${value}`;
+                    break;
+                case 'pan':
+                    command = `FIXTURE ${fixtureList} PAN ${value}`;
+                    break;
+                case 'tilt':
+                    command = `FIXTURE ${fixtureList} TILT ${value}`;
+                    break;
+                case 'focus':
+                    command = `FIXTURE ${fixtureList} FOCUS ${value}`;
+                    break;
+                case 'zoom':
+                    command = `FIXTURE ${fixtureList} ZOOM ${value}`;
+                    break;
+                case 'iris':
+                    command = `FIXTURE ${fixtureList} IRIS ${value}`;
+                    break;
+                case 'gobo':
+                    command = `FIXTURE ${fixtureList} GOBO ${value}`;
+                    break;
+                case 'prism':
+                    command = `FIXTURE ${fixtureList} PRISM ${value}`;
+                    break;
+                case 'strobe':
+                    command = `FIXTURE ${fixtureList} STROBE ${value}`;
+                    break;
+            }
+            
+            if (command) {
+                // Send command line to ONYX
+                sendOSC('/Mx/command', command);
+                sendOSC('/command', command); // Fallback
+                log(`ONYX Command: ${command}`, 'info');
+            }
+        }
+
+        function sendColorToFixtures() {
+            if (selectedFixtures.size === 0) return;
+            
+            // Convert HSL to RGB for ONYX command line
+            const rgb = hslToRgb(currentHSL.h / 360, currentHSL.s / 100, currentHSL.l / 100);
+            const fixtureList = Array.from(selectedFixtures).join(' THRU ');
+            
+            // Send RGB color commands
+            const redPercent = Math.round(rgb.r * 100);
+            const greenPercent = Math.round(rgb.g * 100);
+            const bluePercent = Math.round(rgb.b * 100);
+            
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} RED ${redPercent}`);
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} GREEN ${greenPercent}`);
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} BLUE ${bluePercent}`);
+            
+            // Also try HSL commands
+            const huePercent = Math.round((currentHSL.h / 360) * 100);
+            const satPercent = Math.round(currentHSL.s);
+            
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} HUE ${huePercent}`);
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} SATURATION ${satPercent}`);
+            
+            log(`Color update: RGB(${redPercent}%, ${greenPercent}%, ${bluePercent}%)`, 'info');
+        }
+
+        function updatePanTiltPosition(x, y) {
+            const handle = document.getElementById('panTiltHandle');
+            const panFader = document.getElementById('panFader');
+            const tiltFader = document.getElementById('tiltFader');
+            
+            // Update handle position
+            handle.style.left = (x * 100) + '%';
+            handle.style.top = (y * 100) + '%';
+            
+            // Update fader values
+            const panValue = Math.round(x * 255);
+            const tiltValue = Math.round((1 - y) * 255); // Invert Y for lighting convention
+            
+            panFader.value = panValue;
+            tiltFader.value = tiltValue;
+            
+            // Update displays
+            const panPercent = Math.round((panValue / 255) * 100);
+            const tiltPercent = Math.round((tiltValue / 255) * 100);
+            
+            document.getElementById('panValue').textContent = panPercent + '%';
+            document.getElementById('tiltValue').textContent = tiltPercent + '%';
+            
+            // Send ONYX commands
+            if (selectedFixtures.size > 0) {
+                const fixtureList = Array.from(selectedFixtures).join(' THRU ');
+                sendOSC('/Mx/command', `FIXTURE ${fixtureList} PAN ${panPercent}`);
+                sendOSC('/Mx/command', `FIXTURE ${fixtureList} TILT ${tiltPercent}`);
+            }
+        }
+
+        // Quick Action Functions - ONYX Command Line
+        function homeFixtures() {
+            if (selectedFixtures.size === 0) {
+                log('No fixtures selected', 'error');
+                return;
+            }
+            
+            const fixtureList = Array.from(selectedFixtures).join(' THRU ');
+            
+            // ONYX home command
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} HOME`);
+            
+            // Alternative: Use specific ONYX home button
+            sendOSC('/Mx/button/home', 1);
+            
+            log(`Homed fixtures: ${fixtureList}`, 'info');
+        }
+
+        function locateFixtures() {
+            if (selectedFixtures.size === 0) {
+                log('No fixtures selected', 'error');
+                return;
+            }
+            
+            const fixtureList = Array.from(selectedFixtures).join(' THRU ');
+            
+            // ONYX locate commands
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} LOCATE`);
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} @ FULL`);
+            
+            // Alternative: Use ONYX highlight button
+            sendOSC('/Mx/button/6001', 1); // HIGHLIGHT button
+            
+            log(`Locate activated for fixtures: ${fixtureList}`, 'info');
+        }
+
+        function clearFixtures() {
+            if (selectedFixtures.size === 0) {
+                log('No fixtures selected', 'error');
+                return;
+            }
+            
+            const fixtureList = Array.from(selectedFixtures).join(' THRU ');
+            
+            // ONYX clear commands
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} CLEAR`);
+            sendOSC('/Mx/command', `FIXTURE ${fixtureList} @ 0`);
+            
+            // Use ONYX clear button
+            sendOSC('/Mx/button/5103', 1); // CLEAR button
+            
+            log(`Cleared fixtures: ${fixtureList}`, 'info');
+        }
+
+        function recordPreset() {
+            if (selectedFixtures.size === 0) {
+                log('No fixtures selected for recording', 'error');
+                return;
+            }
+            
+            const presetNum = prompt('Enter preset number (1-99):');
+            if (presetNum && !isNaN(presetNum)) {
+                const fixtureList = Array.from(selectedFixtures).join(' THRU ');
+                
+                // ONYX record preset command
+                sendOSC('/Mx/command', `RECORD PRESET ${presetNum} FIXTURE ${fixtureList}`);
+                
+                // Alternative: Use ONYX record button + preset number
+                sendOSC('/Mx/button/5401', 1); // RECORD button
+                // Send preset number
+                presetNum.toString().split('').forEach(digit => {
+                    sendOSC(`/Mx/button/520${digit}`, 1); // Number buttons
+                });
+                sendOSC('/Mx/button/5213', 1); // ENTER button
+                
+                log(`Recorded preset ${presetNum} with fixtures: ${fixtureList}`, 'success');
+            }
+        }        <!-- Fixture Control Page -->
+        <div id="fixtures-page" class="page">
+            <!-- Group/Fixture Selection -->
+            <div class="control-section">
+                <h2 class="section-title">Groups & Fixtures</h2>
+                
+                <!-- Manual Fixture Controls -->
+                <div style="margin-bottom: 15px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                    <button class="btn" onclick="requestFixtureList()" ${!isConnected ? 'disabled' : ''}>
+                        ${isConnected ? 'Scan Fixtures' : 'Connect First'}
+                    </button>
+                    <button class="btn" onclick="showAddFixtureDialog()">Add Fixture</button>
+                    <button class="btn" onclick="clearFixtureList()">Clear List</button>
+                    <span style="color: rgba(255,255,255,0.6); font-size: 0.9rem;">
+                        Fixtures: ${patchedFixtures.length}
+                    </span>
+                </div>
+                
+                <div class="group-selector">
+                    <button class="group-button active" onclick="selectGroup('all')">All</button>
+                    <button class="group-button" onclick="selectGroup('wash')">Wash</button>
+                    <button class="group-button" onclick="selectGroup('spot')">Spot</button>
+                    <button class="group-button" onclick="selectGroup('beam')">Beam</button>
+                    <button class="group-button" onclick="selectGroup('led')">LED</button>
+                    <button class="group-button" onclick="selectGroup('haze')">Haze/FX</button>
+                </div>
+                
+                <div class="fixture-grid" id="fixtureGrid">
+                    <!-- Fixtures will be generated here -->
+                </div>
+            </div>
+
+            <!-- Attribute Controls -->
+            <div class="attribute-controls">
+                <!-- Intensity Control -->
+                <div class="attribute-section">
+                    <div class="attribute-title">
+                        💡 Intensity
+                    </div>
+                    <div class="fader-container">
+                        <span class="fader-label">Intensity</span>
+                        <input type="range" class="fader" min="0" max="255" value="0" id="intensityFader" 
+                               oninput="updateFixtureAttribute('intensity', this.value, 'intensityValue')">
+                        <span class="fader-value" id="intensityValue">0%</span>
+                    </div>
+                </div>
+
+                <!-- Pan/Tilt XY Pad -->
+                <div class="attribute-section">
+                    <div class="attribute-title">
+                        🎯 Pan/Tilt
+                    </div>
+                    <div class="xy-pad" id="panTiltPad">
+                        <div class="xy-handle" id="panTiltHandle"></div>
+                        <div class="xy-labels">
+                            <div class="xy-label-x">Pan</div>
+                            <div class="xy-label-y">Tilt</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 10px; margin-top: 10px;">
+                        <div class="fader-container">
+                            <span class="fader-label">Pan</span>
+                            <input type="range" class="fader" min="0" max="255" value="128" id="panFader" 
+                                   oninput="updatePanTiltFromFaders()">
+                            <span class="fader-value" id="panValue">50%</span>
+                        </div>
+                        <div class="fader-container">
+                            <span class="fader-label">Tilt</span>
+                            <input type="range" class="fader" min="0" max="255" value="128" id="tiltFader" 
+                                   oninput="updatePanTiltFromFaders()">
+                            <span class="fader-value" id="tiltValue">50%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Color Control -->
+                <div class="attribute-section">
+                    <div class="attribute-title">
+                        🌈 Color (HSL)
+                    </div>
+                    <div class="color-picker-container">
+                        <div class="color-wheel" id="colorWheel">
+                            <div class="color-handle" id="colorHandle"></div>
+                        </div>
+                        <div class="color-sliders">
+                            <div class="color-slider-container">
+                                <span style="min-width: 30px;">H</span>
+                                <input type="range" class="color-slider" id="hueSlider" min="0" max="360" value="0" 
+                                       style="background: linear-gradient(to right, hsl(0,100%,50%), hsl(60,100%,50%), hsl(120,100%,50%), hsl(180,100%,50%), hsl(240,100%,50%), hsl(300,100%,50%), hsl(360,100%,50%));"
+                                       oninput="updateColorFromSliders()">
+                                <span id="hueValue" style="min-width: 40px;">0°</span>
+                            </div>
+                            <div class="color-slider-container">
+                                <span style="min-width: 30px;">S</span>
+                                <input type="range" class="color-slider" id="satSlider" min="0" max="100" value="100" 
+                                       style="background: linear-gradient(to right, hsl(0,0%,50%), hsl(0,100%,50%));"
+                                       oninput="updateColorFromSliders()">
+                                <span id="satValue" style="min-width: 40px;">100%</span>
+                            </div>
+                            <div class="color-slider-container">
+                                <span style="min-width: 30px;">L</span>
+                                <input type="range" class="color-slider" id="lightSlider" min="0" max="100" value="50" 
+                                       style="background: linear-gradient(to right, hsl(0,100%,0%), hsl(0,100%,50%), hsl(0,100%,100%));"
+                                       oninput="updateColorFromSliders()">
+                                <span id="lightValue" style="min-width: 40px;">50%</span>
+                            </div>
+                        </div>
+                        <div class="color-preview" id="colorPreview"></div>
+                    </div>
+                </div>
+
+                <!-- Focus & Beam -->
+                <div class="attribute-section">
+                    <div class="attribute-title">
+                        🔍 Focus & Beam
+                    </div>
+                    <div class="fader-group">
+                        <div class="fader-container">
+                            <span class="fader-label">Focus</span>
+                            <input type="range" class="fader" min="0" max="255" value="128" id="focusFader" 
+                                   oninput="updateFixtureAttribute('focus', this.value, 'focusValue')">
+                            <span class="fader-value" id="focusValue">50%</span>
+                        </div>
+                        <div class="fader-container">
+                            <span class="fader-label">Zoom</span>
+                            <input type="range" class="fader" min="0" max="255" value="128" id="zoomFader" 
+                                   oninput="updateFixtureAttribute('zoom', this.value, 'zoomValue')">
+                            <span class="fader-value" id="zoomValue">50%</span>
+                        </div>
+                        <div class="fader-container">
+                            <span class="fader-label">Iris</span>
+                            <input type="range" class="fader" min="0" max="255" value="255" id="irisFader" 
+                                   oninput="updateFixtureAttribute('iris', this.value, 'irisValue')">
+                            <span class="fader-value" id="irisValue">100%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Effects & Gobo -->
+                <div class="attribute-section">
+                    <div class="attribute-title">
+                        ⚡ Effects
+                    </div>
+                    <div class="fader-group">
+                        <div class="fader-container">
+                            <span class="fader-label">Gobo</span>
+                            <input type="range" class="fader" min="0" max="255" value="0" id="goboFader" 
+                                   oninput="updateFixtureAttribute('gobo', this.value, 'goboValue')">
+                            <span class="fader-value" id="goboValue">0%</span>
+                        </div>
+                        <div class="fader-container">
+                            <span class="fader-label">Prism</span>
+                            <input type="range" class="fader" min="0" max="255" value="0" id="prismFader" 
+                                   oninput="updateFixtureAttribute('prism', this.value, 'prismValue')">
+                            <span class="fader-value" id="prismValue">0%</span>
+                        </div>
+                        <div class="fader-container">
+                            <span class="fader-label">Strobe</span>
+                            <input type="range" class="fader" min="0" max="255" value="0" id="strobeFader" 
+                                   oninput="updateFixtureAttribute('strobe', this.value, 'strobeValue')">
+                            <span class="fader-value" id="strobeValue">0%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Actions -->
+                <div class="attribute-section">
+                    <div class="attribute-title">
+                        ⚡ Quick Actions
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                        <button class="btn" onclick="homeFixtures()">Home</button>
+                        <button class="btn" onclick="locateFixtures()">Locate</button>
+                        <button class="btn danger" onclick="clearFixtures()">Clear All</button>
+                        <button class="btn success" onclick="recordPreset()">Record</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ONYX Web Remote</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            padding: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .header h1 {
+            font-size: 2.5rem;
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            margin-top: 15px;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ff4757;
+            animation: pulse 2s infinite;
+        }
+
+        .status-indicator.connected {
+            background: #2ed573;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .control-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .nav-tabs {
+            display: flex;
+            margin-bottom: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 5px;
+            backdrop-filter: blur(10px);
+        }
+
+        .nav-tab {
+            flex: 1;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.7);
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 1rem;
+        }
+
+        .nav-tab:hover {
+            color: rgba(255, 255, 255, 0.9);
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .nav-tab.active {
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            color: white;
+            transform: translateY(-1px);
+        }
+
+        .page {
+            display: none;
+        }
+
+        .page.active {
+            display: block;
+        }
+
+        .control-section {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 25px;
+            border-radius: 15px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .section-title {
+            font-size: 1.3rem;
+            margin-bottom: 20px;
+            color: #4ecdc4;
+            text-align: center;
+        }
+
+        .connection-form {
+            display: grid;
+            gap: 15px;
+        }
+
+        .input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .input-group label {
+            font-size: 0.9rem;
+            color: #cccccc;
+        }
+
+        .input-group input {
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.15);
+            color: white;
+            font-size: 1rem;
+        }
+
+        .input-group input::placeholder {
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .btn {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn.danger {
+            background: linear-gradient(45deg, #ff6b6b, #ee5a52);
+        }
+
+        .btn.success {
+            background: linear-gradient(45deg, #2ed573, #17a2b8);
+        }
+
+        .playback-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 15px;
+        }
+
+        .playback-button {
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid transparent;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .playback-button:hover {
+            border-color: #4ecdc4;
+            transform: scale(1.05);
+        }
+
+        .playback-button.active {
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4);
+            border-color: #ffffff;
+        }
+
+        .playback-number {
+            font-size: 1.2rem;
+            font-weight: bold;
+        }
+
+        .playback-label {
+            font-size: 0.8rem;
+            opacity: 0.8;
+            margin-top: 5px;
+        }
+
+        .fader-group {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .fader-container {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            padding: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+        }
+
+        .fader-label {
+            min-width: 60px;
+            font-size: 0.9rem;
+        }
+
+        .fader {
+            flex: 1;
+            height: 8px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            outline: none;
+        }
+
+        .fader::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .fader::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+
+        .fader-value {
+            min-width: 40px;
+            text-align: right;
+            font-size: 0.9rem;
+            color: #4ecdc4;
+        }
+
+        .log-container {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 8px;
+            padding: 15px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.8rem;
+        }
+
+        .log-entry {
+            margin-bottom: 5px;
+            opacity: 0.8;
+        }
+
+        .log-entry.error {
+            color: #ff6b6b;
+        }
+
+        .log-entry.success {
+            color: #2ed573;
+        }
+
+        .fixture-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .fixture-button {
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid transparent;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .fixture-button:hover {
+            border-color: #4ecdc4;
+            transform: scale(1.02);
+        }
+
+        .fixture-button.selected {
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            border-color: #ffffff;
+            box-shadow: 0 0 20px rgba(78, 205, 196, 0.5);
+        }
+
+        .fixture-number {
+            font-size: 1.1rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .fixture-type {
+            font-size: 0.8rem;
+            opacity: 0.8;
+        }
+
+        .attribute-controls {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+        }
+
+        .attribute-section {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .attribute-title {
+            font-size: 1.1rem;
+            margin-bottom: 15px;
+            color: #4ecdc4;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .xy-pad {
+            width: 100%;
+            height: 300px;
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            border-radius: 12px;
+            position: relative;
+            border: 2px solid rgba(78, 205, 196, 0.3);
+            cursor: crosshair;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+        }
+
+        .xy-pad::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-50%);
+        }
+
+        .xy-pad::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateX(-50%);
+        }
+
+        .xy-handle {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: linear-gradient(45deg, #ff6b6b, #4ecdc4);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 15px rgba(78, 205, 196, 0.6);
+            border: 2px solid white;
+            cursor: grab;
+            z-index: 10;
+        }
+
+        .xy-handle:active {
+            cursor: grabbing;
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        .xy-labels {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            font-size: 0.8rem;
+            color: rgba(255, 255, 255, 0.5);
+        }
+
+        .xy-label-x {
+            position: absolute;
+            bottom: 5px;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        .xy-label-y {
+            position: absolute;
+            top: 50%;
+            left: 5px;
+            transform: translateY(-50%) rotate(-90deg);
+        }
+
+        .color-picker-container {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .color-wheel {
+            width: 200px;
+            height: 200px;
+            border-radius: 50%;
+            position: relative;
+            margin: 0 auto;
+            cursor: crosshair;
+            background: conic-gradient(
+                hsl(0, 100%, 50%),
+                hsl(60, 100%, 50%),
+                hsl(120, 100%, 50%),
+                hsl(180, 100%, 50%),
+                hsl(240, 100%, 50%),
+                hsl(300, 100%, 50%),
+                hsl(360, 100%, 50%)
+            );
+        }
+
+        .color-wheel::after {
+            content: '';
+            position: absolute;
+            inset: 20px;
+            border-radius: 50%;
+            background: radial-gradient(circle, transparent 0%, rgba(255,255,255,0.8) 70%);
+        }
+
+        .color-handle {
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border: 3px solid white;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+            cursor: grab;
+            z-index: 10;
+        }
+
+        .color-sliders {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .color-slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .color-slider {
+            flex: 1;
+            height: 8px;
+            -webkit-appearance: none;
+            appearance: none;
+            border-radius: 4px;
+            outline: none;
+        }
+
+        .color-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            background: white;
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 0 5px rgba(0,0,0,0.3);
+        }
+
+        .color-preview {
+            width: 60px;
+            height: 40px;
+            border-radius: 8px;
+            border: 2px solid rgba(255,255,255,0.3);
+            background-color: var(--preview-color, hsl(0, 100%, 50%));
+        }
+
+        .group-selector {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .group-button {
+            background: rgba(255, 255, 255, 0.1);
+            color: white;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 8px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .group-button:hover {
+            background: rgba(255, 255, 255, 0.2);
+            border-color: #4ecdc4;
+        }
+
+        .group-button.active {
+            background: linear-gradient(45deg, #4ecdc4, #44a08d);
+            border-color: white;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>ONYX Web Remote</h1>
+            <p>Professional Lighting Control Interface</p>
+            <div class="connection-status">
+                <div class="status-indicator" id="statusIndicator"></div>
+                <span id="statusText">Disconnected</span>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div class="nav-tabs">
+            <button class="nav-tab active" onclick="switchPage('console')">Console</button>
+            <button class="nav-tab" onclick="switchPage('fixtures')">Fixtures</button>
+        </div>
+
+        <!-- Console Control Page -->
+        <div id="console-page" class="page active">
+
+        <!-- Console Control Page -->
+        <div id="console-page" class="page active">
+            <div class="control-grid">
+                <!-- Connection Settings -->
+                <div class="control-section">
+                    <h2 class="section-title">Connection</h2>
+                    <div class="connection-form">
+                        <div class="input-group">
+                            <label for="consoleIp">Console IP Address</label>
+                            <input type="text" id="consoleIp" placeholder="192.168.1.100" value="127.0.0.1">
+                        </div>
+                        <div class="input-group">
+                            <label for="oscPort">OSC Port</label>
+                            <input type="number" id="oscPort" placeholder="8000" value="8000">
+                        </div>
+                        <div class="input-group">
+                            <label for="remotePort">Remote Port</label>
+                            <input type="number" id="remotePort" placeholder="8001" value="8001">
+                        </div>
+                        <button class="btn" id="connectBtn" onclick="toggleConnection()">Connect</button>
+                    </div>
+                </div>
+
+                <!-- Master Controls -->
+                <div class="control-section">
+                    <h2 class="section-title">Master Controls</h2>
+                    <div class="fader-group">
+                        <div class="fader-container">
+                            <span class="fader-label">Grand Master</span>
+                            <input type="range" class="fader" min="0" max="255" value="255" id="grandMaster" oninput="sendFaderUpdate(this, '/master/intensity', 'grandMasterValue')">
+                            <span class="fader-value" id="grandMasterValue">100%</span>
+                        </div>
+                        <div class="fader-container">
+                            <span class="fader-label">Blackout</span>
+                            <button class="btn danger" id="blackoutBtn" onclick="toggleBlackout()">Blackout</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Playback Faders -->
+                <div class="control-section">
+                    <h2 class="section-title">Playback Faders</h2>
+                    <div class="fader-group" id="playbackFaders">
+                        <!-- Playback faders will be generated here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Playback Controls -->
+            <div class="control-section">
+                <h2 class="section-title">Playback Controls</h2>
+                <div class="playback-grid" id="playbackGrid">
+                    <!-- Playback buttons will be generated here -->
+                </div>
+            </div>
+
+            <!-- Cuelist Controls -->
+            <div class="control-section">
+                <h2 class="section-title">Cuelist Controls</h2>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px;">
+                    <button class="btn" onclick="sendOSC('/cuelist/1/go')">Go</button>
+                    <button class="btn" onclick="sendOSC('/cuelist/1/pause')">Pause</button>
+                    <button class="btn" onclick="sendOSC('/cuelist/1/back')">Back</button>
+                    <button class="btn danger" onclick="sendOSC('/cuelist/1/release')">Release</button>
+                </div>
+            </div>
+
+            <!-- Log -->
+            <div class="control-section">
+                <h2 class="section-title">System Log</h2>
+                <div class="log-container" id="logContainer">
+                    <div class="log-entry">ONYX Web Remote initialized</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let isConnected = false;
+        let activePlaybacks = new Set();
+        let selectedFixtures = new Set();
+        let currentGroup = 'all';
+        let patchedFixtures = []; // Will store actual fixtures from ONYX
+        
+        // Color picker state
+        let currentHSL = { h: 0, s: 100, l: 50 };
+        
+        // Pan/Tilt XY pad state
+        let panTiltDragging = false;
+        let colorWheelDragging = false;
+
+        // Initialize the interface with error handling
+        document.addEventListener('DOMContentLoaded', function() {
+            try {
+                generatePlaybackButtons();
+                generatePlaybackFaders();
+                updateGrandMasterDisplay();
+                subscribeToFaderFeedback();
+                
+                // Initialize fixture page components only when needed
+                setTimeout(() => {
+                    generateFixtureGrid();
+                    initializePanTiltPad();
+                    initializeColorPicker();
+                    updateColorDisplay();
+                }, 100);
+                
+                log('Interface initialized successfully', 'success');
+            } catch (error) {
+                console.error('Initialization error:', error);
+                log('Error initializing interface: ' + error.message, 'error');
+            }
+        });
+
+        function generatePlaybackFaders() {
+            const container = document.getElementById('playbackFaders');
+            for (let i = 1; i <= 12; i++) {
+                const faderContainer = document.createElement('div');
+                faderContainer.className = 'fader-container';
+                faderContainer.innerHTML = `
+                    <span class="fader-label">PB ${i}</span>
+                    <input type="range" class="fader" min="0" max="255" value="0" 
+                           id="playbackFader${i}" 
+                           oninput="sendFaderUpdate(this, '/playback/${i}/intensity', 'playbackValue${i}')">
+                    <span class="fader-value" id="playbackValue${i}">0%</span>
+                `;
+                container.appendChild(faderContainer);
+            }
+        }
+
+        // Request fixture list from ONYX using proper addresses
+        function requestFixtureList() {
+            if (!isConnected || !ws) {
+                log('Not connected - cannot request fixture list', 'error');
+                return;
+            }
+
+            log('Requesting fixture list from ONYX...', 'info');
+            
+            // ONYX uses /Mx/ prefix for all OSC commands
+            // Try to get device space and fixture information
+            
+            // Method 1: Query device space info
+            sendOSC('/Mx/configuration/deviceSpace', []);
+            
+            // Method 2: Try to get fixture text labels (these would show fixture names)
+            // ONYX fixture labels are typically at /Mx/label/[address]/text
+            for (let i = 1; i <= 512; i++) {
+                setTimeout(() => {
+                    // Query fixture labels - this might give us fixture names
+                    sendOSC(`/Mx/label/${i}/text`, []);
+                }, i * 5); // Small delay to avoid flooding
+            }
+            
+            // Method 3: Use manual detection - send intensity queries
+            setTimeout(() => {
+                if (patchedFixtures.length === 0) {
+                    log('Starting intensity-based fixture detection...', 'info');
+                    startOnyxFixtureDetection();
+                }
+            }, 3000);
+        }
+
+        function startOnyxFixtureDetection() {
+            log('Scanning for active fixtures using ONYX addressing...', 'info');
+            
+            // Query intensity values for potential fixtures
+            // ONYX typically uses channel-based addressing
+            for (let i = 1; i <= 100; i++) {
+                setTimeout(() => {
+                    // Try different ONYX intensity addressing patterns
+                    sendOSC(`/Mx/channel/${i}/intensity`, []);
+                    sendOSC(`/Mx/fixture/${i}/intensity`, []);
+                }, i * 20);
+            }
+            
+            // Also try to get programmer info which might show active fixtures
+            setTimeout(() => {
+                sendOSC('/Mx/programmer/channels', []);
+                sendOSC('/Mx/selection', []);
+            }, 2500);
+        }
+
+        function handleFixtureListResponse(message) {
+            // Handle fixture list from ONYX
+            if (message.fixtures) {
+                patchedFixtures = message.fixtures;
+                updateFixtureGrid();
+                log(`Loaded ${patchedFixtures.length} fixtures from ONYX`, 'success');
+            }
+        }
+
+        function handleFixtureInfoResponse(message) {
+            // Handle individual fixture info or ONYX feedback
+            if (message.fixture_id && message.fixture_info) {
+                const existingIndex = patchedFixtures.findIndex(f => f.id === message.fixture_id);
+                
+                if (existingIndex >= 0) {
+                    patchedFixtures[existingIndex] = { ...patchedFixtures[existingIndex], ...message.fixture_info };
+                } else {
+                    patchedFixtures.push({
+                        id: message.fixture_id,
+                        ...message.fixture_info
+                    });
+                }
+                
+                updateFixtureGrid();
+            }
+        }
+
+        // Handle OSC feedback for UI updates (enhanced for ONYX)
+        function handleOSCFeedback(message) {
+            const { address, args } = message;
+            const value = args[0] || 0;
+            
+            // Handle ONYX-specific feedback
+            if (address.startsWith('/Mx/')) {
+                handleOnyxFeedback(address, args);
+            }
+            
+            // Update fader positions from console feedback
+            if (address.includes('/intensity')) {
+                updateFaderFromFeedback(address, value);
+            }
+            
+            // Update playback button states (ONYX format)
+            if (address.includes('/Mx/fader/') && address.includes('intensity')) {
+                // Parse ONYX playback feedback
+                const match = address.match(/\/Mx\/fader\/(\d+)/);
+                if (match) {
+                    const faderNum = parseInt(match[1]);
+                    // Convert ONYX fader number to playback number
+                    const playbackNum = convertOnyxFaderToPlayback(faderNum);
+                    if (playbackNum > 0) {
+                        updatePlaybackState(playbackNum, value > 0);
+                    }
+                }
+            }
+            
+            // Handle blackout
+            if (address === '/Mx/blackout' || address === '/blackout') {
+                updateBlackoutState(value > 0);
+            }
+        }
+
+        function handleOnyxFeedback(address, args) {
+            const value = args[0] || 0;
+            
+            // Handle device space info
+            if (address === '/Mx/configuration/deviceSpace') {
+                log(`ONYX Device Space ID: ${value}`, 'info');
+                // Could use this to filter fixtures by device space
+            }
+            
+            // Handle fixture labels (these might be fixture names)
+            if (address.includes('/Mx/label/') && address.includes('/text')) {
+                const match = address.match(/\/Mx\/label\/(\d+)\/text/);
+                if (match && value && value !== '') {
+                    const labelId = parseInt(match[1]);
+                    const fixtureName = value;
+                    
+                    // Try to determine if this is a fixture label
+                    addDetectedFixture(labelId, fixtureName, 'ONYX Label');
+                }
+            }
+            
+            // Handle intensity feedback to detect active fixtures
+            if (address.includes('/Mx/channel/') && address.includes('/intensity')) {
+                const match = address.match(/\/Mx\/channel\/(\d+)\/intensity/);
+                if (match) {
+                    const channelId = parseInt(match[1]);
+                    // If we get intensity feedback, this channel/fixture exists
+                    addDetectedFixture(channelId, `Channel ${channelId}`, 'Channel');
+                }
+            }
+            
+            // Handle programmer/selection info
+            if (address === '/Mx/programmer/channels' || address === '/Mx/selection') {
+                // This might contain info about selected fixtures
+                log(`ONYX Programmer/Selection: ${JSON.stringify(args)}`, 'info');
+                // Parse the selection data to find fixture IDs
+                parseOnyxSelection(args);
+            }
+        }
+
+        function convertOnyxFaderToPlayback(onyxFaderNum) {
+            // Convert ONYX fader address to playback number
+            // Based on the companion module, ONYX uses specific address patterns
+            // Main playbacks start at 4200 series
+            if (onyxFaderNum >= 4200 && onyxFaderNum < 4300) {
+                return Math.floor((onyxFaderNum - 4200) / 10) + 1;
+            } else if (onyxFaderNum >= 4600 && onyxFaderNum < 4700) {
+                return Math.floor((onyxFaderNum - 4600) / 10) + 11;
+            }
+            return 0; // Unknown playback
+        }
+
+        function addDetectedFixture(id, name, type) {
+            const existingIndex = patchedFixtures.findIndex(f => f.id === id);
+            
+            if (existingIndex >= 0) {
+                // Update existing fixture
+                patchedFixtures[existingIndex].name = name;
+                if (!patchedFixtures[existingIndex].type) {
+                    patchedFixtures[existingIndex].type = type;
+                }
+            } else {
+                // Add new fixture
+                const newFixture = {
+                    id: id,
+                    name: name,
+                    type: type,
+                    group: determineFixtureGroup({ type: type }),
+                    detected: true
+                };
+                patchedFixtures.push(newFixture);
+                log(`Detected fixture ${id}: ${name} (${type})`, 'success');
+            }
+            
+            // Sort and update display
+            patchedFixtures.sort((a, b) => a.id - b.id);
+            updateFixtureGrid();
+            updateFixtureCount();
+        }
+
+        function parseOnyxSelection(args) {
+            // Parse ONYX selection data to extract fixture IDs
+            // The format depends on ONYX version, but typically contains fixture numbers
+            try {
+                args.forEach((arg, index) => {
+                    if (typeof arg === 'number' && arg > 0 && arg <= 512) {
+                        addDetectedFixture(arg, `Fixture ${arg}`, 'Selected');
+                    }
+                });
+            } catch (error) {
+                log(`Error parsing ONYX selection: ${error.message}`, 'error');
+            }
+        }
+
+        function selectGroup(group) {
+            currentGroup = group;
+            
+            // Update group button states - use safer method
+            document.querySelectorAll('.group-button').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            
+            // Find and activate the clicked button
+            const clickedButton = event ? event.target : document.querySelector(`[onclick="selectGroup('${group}')"]`);
+            if (clickedButton) {
+                clickedButton.classList.add('active');
+            }
+            
+            filterFixturesByGroup(group);
+        }
+
+        function filterFixturesByGroup(group) {
+            const fixtures = document.querySelectorAll('.fixture-button');
+            fixtures.forEach(fixture => {
+                if (group === 'all' || fixture.dataset.group === group) {
+                    fixture.style.display = 'flex';
+                } else {
+                    fixture.style.display = 'none';
+                }
+            });
+        }
+
+        function toggleFixture(fixtureId) {
+            const button = document.querySelector(`[data-fixture-id="${fixtureId}"]`);
+            
+            if (selectedFixtures.has(fixtureId)) {
+                selectedFixtures.delete(fixtureId);
+                button.classList.remove('selected');
+            } else {
+                selectedFixtures.add(fixtureId);
+                button.classList.add('selected');
+            }
+            
+            log(`Fixture ${fixtureId} ${selectedFixtures.has(fixtureId) ? 'selected' : 'deselected'}`, 'info');
+        }
+
+        // Attribute Control Functions
+        function updateFixtureAttribute(attribute, value, valueDisplayId) {
+            const percentage = Math.round((value / 255) * 100);
+            document.getElementById(valueDisplayId).textContent = percentage + '%';
+            
+            // Send to selected fixtures
+            selectedFixtures.forEach(fixtureId => {
+                sendOSC(`/fixture/${fixtureId}/${attribute}`, parseInt(value));
+            });
+            
+            if (selectedFixtures.size > 0) {
+                log(`Updated ${attribute} to ${percentage}% for ${selectedFixtures.size} fixtures`, 'info');
+            }
+        }
+
+        // Pan/Tilt XY Pad Functions
+        function initializePanTiltPad() {
+            const pad = document.getElementById('panTiltPad');
+            const handle = document.getElementById('panTiltHandle');
+            
+            // Set initial position (center)
+            handle.style.left = '50%';
+            handle.style.top = '50%';
+            
+            // Mouse events
+            handle.addEventListener('mousedown', startPanTiltDrag);
+            pad.addEventListener('mousedown', clickPanTiltPad);
+            document.addEventListener('mousemove', dragPanTilt);
+            document.addEventListener('mouseup', stopPanTiltDrag);
+            
+            // Touch events for mobile
+            handle.addEventListener('touchstart', startPanTiltDrag, { passive: false });
+            pad.addEventListener('touchstart', clickPanTiltPad, { passive: false });
+            document.addEventListener('touchmove', dragPanTilt, { passive: false });
+            document.addEventListener('touchend', stopPanTiltDrag);
+        }
+
+        function startPanTiltDrag(e) {
+            e.preventDefault();
+            panTiltDragging = true;
+            document.body.style.cursor = 'grabbing';
+        }
+
+        function clickPanTiltPad(e) {
+            if (e.target === document.getElementById('panTiltPad')) {
+                const rect = e.target.getBoundingClientRect();
+                const x = ((e.clientX || e.touches[0].clientX) - rect.left) / rect.width;
+                const y = ((e.clientY || e.touches[0].clientY) - rect.top) / rect.height;
+                
+                updatePanTiltPosition(x, y);
+                panTiltDragging = true;
+            }
+        }
+
+        function dragPanTilt(e) {
+            if (!panTiltDragging) return;
+            e.preventDefault();
+            
+            const pad = document.getElementById('panTiltPad');
+            const rect = pad.getBoundingClientRect();
+            const x = Math.max(0, Math.min(1, ((e.clientX || e.touches[0].clientX) - rect.left) / rect.width));
+            const y = Math.max(0, Math.min(1, ((e.clientY || e.touches[0].clientY) - rect.top) / rect.height));
+            
+            updatePanTiltPosition(x, y);
+        }
+
+        function stopPanTiltDrag() {
+            panTiltDragging = false;
+            document.body.style.cursor = '';
+        }
+
+        function updatePanTiltPosition(x, y) {
+            const handle = document.getElementById('panTiltHandle');
+            const panFader = document.getElementById('panFader');
+            const tiltFader = document.getElementById('tiltFader');
+            
+            // Update handle position
+            handle.style.left = (x * 100) + '%';
+            handle.style.top = (y * 100) + '%';
+            
+            // Update fader values
+            const panValue = Math.round(x * 255);
+            const tiltValue = Math.round((1 - y) * 255); // Invert Y for lighting convention
+            
+            panFader.value = panValue;
+            tiltFader.value = tiltValue;
+            
+            // Update displays
+            document.getElementById('panValue').textContent = Math.round((panValue / 255) * 100) + '%';
+            document.getElementById('tiltValue').textContent = Math.round((tiltValue / 255) * 100) + '%';
+            
+            // Send OSC commands
+            selectedFixtures.forEach(fixtureId => {
+                sendOSC(`/fixture/${fixtureId}/pan`, panValue);
+                sendOSC(`/fixture/${fixtureId}/tilt`, tiltValue);
+            });
+        }
+
+        function updatePanTiltFromFaders() {
+            const panValue = parseInt(document.getElementById('panFader').value);
+            const tiltValue = parseInt(document.getElementById('tiltFader').value);
+            
+            const x = panValue / 255;
+            const y = 1 - (tiltValue / 255); // Invert for display
+            
+            // Update XY pad handle
+            const handle = document.getElementById('panTiltHandle');
+            handle.style.left = (x * 100) + '%';
+            handle.style.top = (y * 100) + '%';
+            
+            // Update displays
+            document.getElementById('panValue').textContent = Math.round((panValue / 255) * 100) + '%';
+            document.getElementById('tiltValue').textContent = Math.round((tiltValue / 255) * 100) + '%';
+            
+            // Send OSC commands
+            selectedFixtures.forEach(fixtureId => {
+                sendOSC(`/fixture/${fixtureId}/pan`, panValue);
+                sendOSC(`/fixture/${fixtureId}/tilt`, tiltValue);
+            });
+        }
+
+        // Color Picker Functions
+        function initializeColorPicker() {
+            const wheel = document.getElementById('colorWheel');
+            const handle = document.getElementById('colorHandle');
+            
+            // Set initial position
+            updateColorHandle();
+            
+            // Mouse events
+            handle.addEventListener('mousedown', startColorDrag);
+            wheel.addEventListener('mousedown', clickColorWheel);
+            document.addEventListener('mousemove', dragColor);
+            document.addEventListener('mouseup', stopColorDrag);
+            
+            // Touch events
+            handle.addEventListener('touchstart', startColorDrag, { passive: false });
+            wheel.addEventListener('touchstart', clickColorWheel, { passive: false });
+            document.addEventListener('touchmove', dragColor, { passive: false });
+            document.addEventListener('touchend', stopColorDrag);
+        }
+
+        function startColorDrag(e) {
+            e.preventDefault();
+            colorWheelDragging = true;
+        }
+
+        function clickColorWheel(e) {
+            if (e.target === document.getElementById('colorWheel') || e.target.parentElement === document.getElementById('colorWheel')) {
+                const rect = document.getElementById('colorWheel').getBoundingClientRect();
+                const centerX = rect.left + rect.width / 2;
+                const centerY = rect.top + rect.height / 2;
+                const x = (e.clientX || e.touches[0].clientX) - centerX;
+                const y = (e.clientY || e.touches[0].clientY) - centerY;
+                
+                const angle = Math.atan2(y, x);
+                const distance = Math.min(Math.sqrt(x * x + y * y), rect.width / 2 - 20);
+                
+                updateColorFromWheel(angle, distance, rect.width / 2);
+                colorWheelDragging = true;
+            }
+        }
+
+        function dragColor(e) {
+            if (!colorWheelDragging) return;
+            e.preventDefault();
+            
+            const wheel = document.getElementById('colorWheel');
+            const rect = wheel.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const x = (e.clientX || e.touches[0].clientX) - centerX;
+            const y = (e.clientY || e.touches[0].clientY) - centerY;
+            
+            const angle = Math.atan2(y, x);
+            const distance = Math.min(Math.sqrt(x * x + y * y), rect.width / 2 - 20);
+            
+            updateColorFromWheel(angle, distance, rect.width / 2);
+        }
+
+        function stopColorDrag() {
+            colorWheelDragging = false;
+        }
+
+        function updateColorFromWheel(angle, distance, radius) {
+            const hue = ((angle * 180 / Math.PI) + 360) % 360;
+            const saturation = Math.min(100, (distance / (radius - 20)) * 100);
+            
+            currentHSL.h = hue;
+            currentHSL.s = saturation;
+            
+            // Update sliders
+            document.getElementById('hueSlider').value = hue;
+            document.getElementById('satSlider').value = saturation;
+            
+            updateColorHandle();
+            updateColorDisplay();
+            sendColorToFixtures();
+        }
+
+        function updateColorFromSliders() {
+            currentHSL.h = parseFloat(document.getElementById('hueSlider').value);
+            currentHSL.s = parseFloat(document.getElementById('satSlider').value);
+            currentHSL.l = parseFloat(document.getElementById('lightSlider').value);
+            
+            // Update value displays
+            document.getElementById('hueValue').textContent = Math.round(currentHSL.h) + '°';
+            document.getElementById('satValue').textContent = Math.round(currentHSL.s) + '%';
+            document.getElementById('lightValue').textContent = Math.round(currentHSL.l) + '%';
+            
+            // Update slider backgrounds
+            updateSliderBackgrounds();
+            
+            updateColorHandle();
+            updateColorDisplay();
+            sendColorToFixtures();
+        }
+
+        function updateSliderBackgrounds() {
+            const h = currentHSL.h;
+            const s = currentHSL.s;
+            const l = currentHSL.l;
+            
+            document.getElementById('satSlider').style.background = 
+                `linear-gradient(to right, hsl(${h},0%,${l}%), hsl(${h},100%,${l}%))`;
+            document.getElementById('lightSlider').style.background = 
+                `linear-gradient(to right, hsl(${h},${s}%,0%), hsl(${h},${s}%,50%), hsl(${h},${s}%,100%))`;
+        }
+
+        function updateColorHandle() {
+            const wheel = document.getElementById('colorWheel');
+            const handle = document.getElementById('colorHandle');
+            
+            // Safety checks
+            if (!wheel || !handle) return;
+            
+            const rect = wheel.getBoundingClientRect();
+            
+            const angle = (currentHSL.h * Math.PI / 180);
+            const radius = (currentHSL.s / 100) * ((100) - 20); // Use percentage instead of rect.width
+            
+            const x = Math.cos(angle) * radius;
+            const y = Math.sin(angle) * radius;
+            
+            handle.style.left = `calc(50% + ${x}px)`;
+            handle.style.top = `calc(50% + ${y}px)`;
+        }
+
+        function updateColorDisplay() {
+            const color = `hsl(${currentHSL.h}, ${currentHSL.s}%, ${currentHSL.l}%)`;
+            const preview = document.getElementById('colorPreview');
+            
+            if (preview) {
+                preview.style.backgroundColor = color;
+            }
+            
+            document.documentElement.style.setProperty('--preview-color', color);
+            updateSliderBackgrounds();
+        }
+
+        function sendColorToFixtures() {
+            // Convert HSL to RGB for fixtures that need it
+            const rgb = hslToRgb(currentHSL.h / 360, currentHSL.s / 100, currentHSL.l / 100);
+            
+            selectedFixtures.forEach(fixtureId => {
+                // Send HSL values (some consoles support this)
+                sendOSC(`/fixture/${fixtureId}/hue`, Math.round((currentHSL.h / 360) * 255));
+                sendOSC(`/fixture/${fixtureId}/saturation`, Math.round((currentHSL.s / 100) * 255));
+                sendOSC(`/fixture/${fixtureId}/lightness`, Math.round((currentHSL.l / 100) * 255));
+                
+                // Send RGB values (more common)
+                sendOSC(`/fixture/${fixtureId}/red`, Math.round(rgb.r * 255));
+                sendOSC(`/fixture/${fixtureId}/green`, Math.round(rgb.g * 255));
+                sendOSC(`/fixture/${fixtureId}/blue`, Math.round(rgb.b * 255));
+            });
+        }
+
+        function hslToRgb(h, s, l) {
+            let r, g, b;
+            
+            if (s === 0) {
+                r = g = b = l; // achromatic
+            } else {
+                const hue2rgb = (p, q, t) => {
+                    if (t < 0) t += 1;
+                    if (t > 1) t -= 1;
+                    if (t < 1/6) return p + (q - p) * 6 * t;
+                    if (t < 1/2) return q;
+                    if (t < 2/3) return p + (q - p) * (2/3 - t) * 6;
+                    return p;
+                };
+                
+                const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+                const p = 2 * l - q;
+                r = hue2rgb(p, q, h + 1/3);
+                g = hue2rgb(p, q, h);
+                b = hue2rgb(p, q, h - 1/3);
+            }
+            
+            return { r, g, b };
+        }
+
+        function showAddFixtureDialog() {
+            const fixtureId = prompt('Enter fixture ID (1-512):');
+            if (!fixtureId || isNaN(fixtureId)) return;
+            
+            const fixtureType = prompt('Enter fixture type (e.g., "LED Wash", "Moving Spot"):') || 'Unknown';
+            const fixtureName = prompt('Enter fixture name (optional):') || `Fixture ${fixtureId}`;
+            
+            const newFixture = {
+                id: parseInt(fixtureId),
+                type: fixtureType,
+                name: fixtureName,
+                group: determineFixtureGroup({ type: fixtureType }),
+                manual: true
+            };
+            
+            // Check if fixture already exists
+            const existingIndex = patchedFixtures.findIndex(f => f.id === newFixture.id);
+            if (existingIndex >= 0) {
+                patchedFixtures[existingIndex] = newFixture;
+                log(`Updated fixture ${fixtureId}`, 'info');
+            } else {
+                patchedFixtures.push(newFixture);
+                log(`Added fixture ${fixtureId} - ${fixtureType}`, 'success');
+            }
+            
+            // Sort fixtures by ID
+            patchedFixtures.sort((a, b) => a.id - b.id);
+            updateFixtureGrid();
+            updateFixtureCount();
+        }
+
+        function clearFixtureList() {
+            if (confirm('Clear all fixtures from the list?')) {
+                patchedFixtures = [];
+                selectedFixtures.clear();
+                updateFixtureGrid();
+                updateFixtureCount();
+                log('Fixture list cleared', 'info');
+            }
+        }
+
+        function updateFixtureCount() {
+            const countSpan = document.querySelector('span[style*="Fixtures:"]');
+            if (countSpan) {
+                countSpan.textContent = `Fixtures: ${patchedFixtures.length}`;
+            }
+        }
+
+        function locateFixtures() {
+            selectedFixtures.forEach(fixtureId => {
+                sendOSC(`/fixture/${fixtureId}/locate`, 1);
+            });
+            log(`Locate activated for ${selectedFixtures.size} fixtures`, 'info');
+        }
+
+        function clearFixtures() {
+            selectedFixtures.forEach(fixtureId => {
+                sendOSC(`/fixture/${fixtureId}/intensity`, 0);
+                sendOSC(`/fixture/${fixtureId}/clear`, 1);
+            });
+            log(`Cleared ${selectedFixtures.size} fixtures`, 'info');
+        }
+
+        function recordPreset() {
+            if (selectedFixtures.size > 0) {
+                const presetNum = prompt('Enter preset number (1-99):');
+                if (presetNum && !isNaN(presetNum)) {
+                    sendOSC(`/preset/${presetNum}/record`, 1);
+                    log(`Recorded preset ${presetNum} with ${selectedFixtures.size} fixtures`, 'success');
+                }
+            } else {
+                log('No fixtures selected for recording', 'error');
+            }
+        }
+
+        function generatePlaybackButtons() {
+            const grid = document.getElementById('playbackGrid');
+            for (let i = 1; i <= 20; i++) {
+                const button = document.createElement('div');
+                button.className = 'playback-button';
+                button.innerHTML = `
+                    <div class="playback-number">${i}</div>
+                    <div class="playback-label">Playback ${i}</div>
+                `;
+                button.onclick = () => togglePlayback(i);
+                grid.appendChild(button);
+            }
+        }
+
+        function sendFaderUpdate(fader, oscAddress, valueId) {
+            const value = parseInt(fader.value);
+            const percentage = Math.round((value / 255) * 100);
+            document.getElementById(valueId).textContent = percentage + '%';
+            
+            // Send OSC command with debouncing to avoid flooding
+            clearTimeout(fader.sendTimeout);
+            fader.sendTimeout = setTimeout(() => {
+                // Test with ONYX's actual main playback addresses
+                if (oscAddress === '/master/intensity') {
+                    // Send to actual ONYX grand master (if it exists)
+                    sendOSC('/Mx/grandmaster', value);
+                    sendOSC('/grandmaster', value); // Also try generic
+                } else {
+                    // For playback faders, use ONYX's actual addressing
+                    const playbackMatch = oscAddress.match(/\/playback\/(\d+)\/intensity/);
+                    if (playbackMatch) {
+                        const playbackNum = parseInt(playbackMatch[1]);
+                        const onyxFaderAddress = getOnyxPlaybackAddress(playbackNum);
+                        if (onyxFaderAddress) {
+                            sendOSC(onyxFaderAddress, value);
+                        }
+                    }
+                }
+                
+                // Also send the original for testing
+                sendOSC(oscAddress, value);
+            }, 50); // 50ms debounce
+        }
+
+        function getOnyxPlaybackAddress(playbackNum) {
+            // Convert playback number to actual ONYX fader address
+            // Based on the companion module addressing scheme
+            let baseAddress;
+            if (playbackNum <= 10) {
+                baseAddress = 4200 + ((playbackNum - 1) * 10) + 3; // +3 for fader
+            } else if (playbackNum <= 20) {
+                baseAddress = 4600 + ((playbackNum - 11) * 10) + 3;
+            } else {
+                return null; // Unsupported playback number
+            }
+            
+            return `/Mx/fader/${baseAddress}`;
+        }
+
+        function toggleBlackout() {
+            const btn = document.getElementById('blackoutBtn');
+            const isBlackout = btn.textContent === 'Clear';
+            
+            if (isBlackout) {
+                btn.textContent = 'Blackout';
+                btn.className = 'btn danger';
+                // Try multiple ONYX blackout addresses
+                sendOSC('/Mx/blackout', 0);
+                sendOSC('/blackout', 0);
+                sendOSC('/Mx/grandmaster/blackout', 0);
+                log('Blackout cleared', 'success');
+            } else {
+                btn.textContent = 'Clear';
+                btn.className = 'btn success';
+                sendOSC('/Mx/blackout', 1);
+                sendOSC('/blackout', 1);
+                sendOSC('/Mx/grandmaster/blackout', 1);
+                log('Blackout activated', 'info');
+            }
+        }
+
+        function togglePlayback(number) {
+            const button = document.querySelector(`.playback-button:nth-child(${number})`);
+            
+            // Use ONYX's actual button addressing
+            const onyxButtonAddress = getOnyxPlaybackButtonAddress(number);
+            
+            if (activePlaybacks.has(number)) {
+                // Release playback
+                activePlaybacks.delete(number);
+                button.classList.remove('active');
+                
+                if (onyxButtonAddress) {
+                    sendOSC(onyxButtonAddress.release, 1);
+                }
+                sendOSC(`/playback/${number}/release`, 1);
+                log(`Playback ${number} released`, 'info');
+            } else {
+                // Trigger playback
+                activePlaybacks.add(number);
+                button.classList.add('active');
+                
+                if (onyxButtonAddress) {
+                    sendOSC(onyxButtonAddress.go, 1);
+                }
+                sendOSC(`/playback/${number}/go`, 1);
+                log(`Playback ${number} triggered`, 'info');
+            }
+        }
+
+        function getOnyxPlaybackButtonAddress(playbackNum) {
+            // Get ONYX button addresses based on companion module
+            let baseAddress;
+            if (playbackNum <= 10) {
+                baseAddress = 4200 + ((playbackNum - 1) * 10);
+            } else if (playbackNum <= 20) {
+                baseAddress = 4600 + ((playbackNum - 11) * 10);
+            } else {
+                return null;
+            }
+            
+            return {
+                go: `/Mx/button/${baseAddress + 1}`,      // Up Up button
+                pause: `/Mx/button/${baseAddress + 2}`,   // Up button  
+                release: `/Mx/button/${baseAddress + 4}`, // Down button
+                back: `/Mx/button/${baseAddress + 5}`     // Down Down button
+            };
+        }
+
+        function updateFaderFromFeedback(oscAddress, value) {
+            // Update fader position based on OSC feedback from console
+            let faderId = null;
+            let valueId = null;
+            
+            if (oscAddress === '/master/intensity') {
+                faderId = 'grandMaster';
+                valueId = 'grandMasterValue';
+            } else if (oscAddress.match(/\/playback\/(\d+)\/intensity/)) {
+                const match = oscAddress.match(/\/playback\/(\d+)\/intensity/);
+                const playbackNum = match[1];
+                faderId = `playbackFader${playbackNum}`;
+                valueId = `playbackValue${playbackNum}`;
+            }
+            
+            if (faderId && valueId) {
+                const fader = document.getElementById(faderId);
+                const valueDisplay = document.getElementById(valueId);
+                
+                if (fader && valueDisplay) {
+                    // Prevent feedback loop - only update if value is different
+                    const currentValue = parseInt(fader.value);
+                    const newValue = Math.max(0, Math.min(255, parseInt(value)));
+                    
+                    if (Math.abs(currentValue - newValue) > 2) { // 2-point tolerance
+                        fader.value = newValue;
+                        const percentage = Math.round((newValue / 255) * 100);
+                        valueDisplay.textContent = percentage + '%';
+                        
+                        log(`Fader updated from console: ${oscAddress} = ${percentage}%`, 'info');
+                    }
+                }
+            }
+        }
+
+        function subscribeToFaderFeedback() {
+            // Request feedback subscription when connected
+            if (isConnected && ws) {
+                const subscriptions = [
+                    '/master/intensity',
+                    ...Array.from({length: 12}, (_, i) => `/playback/${i + 1}/intensity`)
+                ];
+                
+                ws.send(JSON.stringify({
+                    type: 'subscribe',
+                    addresses: subscriptions
+                }));
+                
+                log('Subscribed to fader feedback channels', 'info');
+            }
+        }
+
+        function updateGrandMasterDisplay() {
+            const fader = document.getElementById('grandMaster');
+            sendFaderUpdate(fader, '/master/intensity', 'grandMasterValue');
+        }
+
+        function toggleConnection() {
+            if (isConnected) {
+                disconnect();
+            } else {
+                connect();
+            }
+        }
+
+        function connect() {
+            const consoleIp = document.getElementById('consoleIp').value;
+            const remotePort = document.getElementById('remotePort').value;
+            
+            try {
+                // Connect to WebSocket bridge server (default port 3000)
+                const wsPort = 3000; // Bridge server WebSocket port
+                ws = new WebSocket(`ws://localhost:${wsPort}`);
+                
+                ws.onopen = function() {
+                    isConnected = true;
+                    updateConnectionStatus(true);
+                    log('Connected to ONYX bridge server successfully', 'success');
+                    document.getElementById('connectBtn').textContent = 'Disconnect';
+                    
+                    // Subscribe to fader feedback after connection
+                    setTimeout(() => {
+                        subscribeToFaderFeedback();
+                        requestFixtureList(); // Request actual fixtures from ONYX
+                    }, 1000);
+                };
+                
+                ws.onmessage = function(event) {
+                    const message = JSON.parse(event.data);
+                    handleWebSocketMessage(message);
+                };
+                
+                ws.onclose = function() {
+                    isConnected = false;
+                    updateConnectionStatus(false);
+                    log('Disconnected from bridge server', 'info');
+                    document.getElementById('connectBtn').textContent = 'Connect';
+                };
+                
+                ws.onerror = function(error) {
+                    log('Connection error: ' + error, 'error');
+                    isConnected = false;
+                    updateConnectionStatus(false);
+                };
+                
+                log(`Connecting to bridge server at ws://localhost:${wsPort}...`, 'info');
+                
+            } catch (error) {
+                log('Connection failed: ' + error.message, 'error');
+            }
+        }
+
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            isConnected = false;
+            updateConnectionStatus(false);
+            log('Disconnected from bridge server', 'info');
+            document.getElementById('connectBtn').textContent = 'Connect';
+        }
+
+        function updateConnectionStatus(connected) {
+            const indicator = document.getElementById('statusIndicator');
+            const statusText = document.getElementById('statusText');
+            
+            if (connected) {
+                indicator.classList.add('connected');
+                statusText.textContent = 'Connected';
+            } else {
+                indicator.classList.remove('connected');
+                statusText.textContent = 'Disconnected';
+            }
+        }
+
+        function sendOSC(address, value = null) {
+            if (!isConnected || !ws) {
+                log('Not connected to bridge server', 'error');
+                return;
+            }
+
+            const message = {
+                type: 'osc',
+                address: address,
+                args: value !== null ? [value] : []
+            };
+
+            ws.send(JSON.stringify(message));
+            log('Sending OSC: ' + address + (value !== null ? ' ' + value : ''), 'info');
+        }
+
+        function togglePlayback(number) {
+            const button = document.querySelector(`.playback-button:nth-child(${number})`);
+            
+            if (activePlaybacks.has(number)) {
+                // Release playback
+                activePlaybacks.delete(number);
+                button.classList.remove('active');
+                sendOSC(`/playback/${number}/release`);
+                log(`Playback ${number} released`, 'info');
+            } else {
+                // Trigger playback
+                activePlaybacks.add(number);
+                button.classList.add('active');
+                sendOSC(`/playback/${number}/go`);
+                log(`Playback ${number} triggered`, 'info');
+            }
+        }
+
+        function toggleBlackout() {
+            const btn = document.getElementById('blackoutBtn');
+            const isBlackout = btn.textContent === 'Clear';
+            
+            if (isBlackout) {
+                btn.textContent = 'Blackout';
+                btn.className = 'btn danger';
+                sendOSC('/blackout', 0);
+                log('Blackout cleared', 'success');
+            } else {
+                btn.textContent = 'Clear';
+                btn.className = 'btn success';
+                sendOSC('/blackout', 1);
+                log('Blackout activated', 'info');
+            }
+        }
+
+        function log(message, type = 'info') {
+            const container = document.getElementById('logContainer');
+            if (!container) {
+                // Fallback to console if log container doesn't exist
+                console.log(`[${type.toUpperCase()}] ${message}`);
+                return;
+            }
+            
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            container.appendChild(entry);
+            container.scrollTop = container.scrollHeight;
+            
+            // Keep only last 50 entries
+            while (container.children.length > 50) {
+                container.removeChild(container.firstChild);
+            }
+        }
+
+        // Handle WebSocket messages from bridge server
+        function handleWebSocketMessage(message) {
+            switch (message.type) {
+                case 'connection':
+                    log(`Bridge server info: ${message.server_info.onyx_host}:${message.server_info.onyx_port}`, 'success');
+                    break;
+                case 'osc_sent':
+                    log(`OSC confirmed: ${message.address}`, 'success');
+                    break;
+                case 'osc_feedback':
+                    log(`OSC feedback: ${message.address} ${message.args.join(' ')}`, 'info');
+                    handleOSCFeedback(message);
+                    break;
+                case 'fixture_list':
+                    handleFixtureListResponse(message);
+                    break;
+                case 'fixture_info':
+                    handleFixtureInfoResponse(message);
+                    break;
+                case 'error':
+                    log(`Bridge error: ${message.message}`, 'error');
+                    break;
+                case 'pong':
+                    // Handle ping/pong for connection health
+                    break;
+            }
+        }
+
+        // Handle OSC feedback for UI updates
+        function handleOSCFeedback(message) {
+            const { address, args } = message;
+            const value = args[0] || 0;
+            
+            // Update fader positions from console feedback
+            if (address.includes('/intensity')) {
+                updateFaderFromFeedback(address, value);
+            }
+            
+            // Update playback button states
+            if (address.includes('/playback/') && address.includes('/intensity')) {
+                const match = address.match(/\/playback\/(\d+)\/intensity/);
+                if (match) {
+                    const playbackNum = parseInt(match[1]);
+                    updatePlaybackState(playbackNum, value > 0);
+                }
+            }
+            
+            // Handle other feedback types
+            if (address === '/blackout') {
+                updateBlackoutState(value > 0);
+            }
+        }
+
+        function updatePlaybackState(playbackNum, active) {
+            const button = document.querySelector(`.playback-button:nth-child(${playbackNum})`);
+            if (button) {
+                if (active) {
+                    button.classList.add('active');
+                    activePlaybacks.add(playbackNum);
+                } else {
+                    button.classList.remove('active');
+                    activePlaybacks.delete(playbackNum);
+                }
+            }
+        }
+
+        function updateBlackoutState(isBlackout) {
+            const btn = document.getElementById('blackoutBtn');
+            if (isBlackout) {
+                btn.textContent = 'Clear';
+                btn.className = 'btn success';
+            } else {
+                btn.textContent = 'Blackout';
+                btn.className = 'btn danger';
+            }
+        }
+
+        // Keep connection alive with ping/pong
+        setInterval(() => {
+            if (isConnected && ws) {
+                ws.send(JSON.stringify({ type: 'ping', timestamp: Date.now() }));
+            }
+        }, 30000); // Ping every 30 seconds
+
+        // Keyboard shortcuts
+        document.addEventListener('keydown', function(event) {
+            if (event.key === ' ') {
+                event.preventDefault();
+                toggleBlackout();
+            } else if (event.key >= '1' && event.key <= '9') {
+                const playbackNum = parseInt(event.key);
+                togglePlayback(playbackNum);
+            } else if (event.key === '0') {
+                togglePlayback(10);
+            }
+        });
+
+        // Touch/mobile optimizations
+        document.addEventListener('touchstart', function() {}, {passive: true});
+    </script>
+</body>
+</html>
+
+---
+
+# File: server.js
+
+const express = require('express');
+const http = require('http');
+const WebSocket = require('ws');
+const osc = require('node-osc');
+const path = require('path');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+
+let oscClient;
+let oscServer;
+
+// Serve the HTML file
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'onyx-remote.html'));
+});
+
+function broadcast(data) {
+    wss.clients.forEach(client => {
+        if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify(data));
+        }
+    });
+}
+
+function logToClients(message) {
+    console.log(message);
+    broadcast({ type: 'log', message });
+}
+
+wss.on('connection', ws => {
+    logToClients('Web client connected.');
+
+    ws.on('message', message => {
+        try {
+            const data = JSON.parse(message);
+            
+            if (data.type === 'config') {
+                if (oscClient) {
+                    logToClients('Reconfiguring OSC client.');
+                }
+                oscClient = new osc.Client(data.ip, data.port);
+                logToClients(`OSC client configured for ${data.ip}:${data.port}`);
+
+                if (!oscServer) {
+                    oscServer = new osc.Server(data.port);
+                    logToClients(`OSC server listening on port ${data.port}`);
+                    
+                    oscServer.on('message', (msg) => {
+                        logToClients(`Received OSC: ${msg}`);
+                        const [address, ...args] = msg;
+                        
+                        if (address.startsWith('/onyx/playback/')) {
+                             const playbackId = address.split('/')[3];
+                             const isActive = args[0] === 1;
+                             broadcast({ type: 'status', playbackId, message: isActive ? 'active' : 'released' });
+                        } else if (address === '/onyx/blackout') {
+                             broadcast({ type: 'blackout', active: args[0] === 1 });
+                        } else if (address === '/onyx/commandLine/text') {
+                            const commandLineText = args[0];
+                            broadcast({ type: 'commandLine', text: commandLineText });
+                        }
+                    });
+                }
+                
+            } else if (data.type === 'osc' && oscClient) {
+                // Sending OSC command with explicit data type
+                logToClients(`Sending OSC: ${data.command} with value ${data.value}`);
+                // Assuming integer or float for OSC values
+                const type = (data.value % 1 === 0) ? 'i' : 'f';
+                oscClient.send(data.command, [{ type: type, value: data.value }]);
+            } else if (data.type === 'commandline' && oscClient) {
+                // Sending command line message as a string
+                logToClients(`Sending Command Line command: ${data.command}`);
+                oscClient.send('/Mx/commandLine/0002/text', [{ type: 's', value: data.command }]);
+            } else if (data.type === 'blackout' && oscClient) {
+                // Toggling blackout with a boolean as an integer (0 or 1)
+                logToClients(`Toggling Blackout: ${data.value}`);
+                const blackoutValue = data.value ? 1 : 0;
+                oscClient.send('/Mx/blackout', [{ type: 'i', value: blackoutValue }]);
+            } else if (data.type === 'osc' && !oscClient) {
+                logToClients('OSC command received, but client is not configured.');
+            }
+
+        } catch (error) {
+            logToClients(`Error processing message: ${error.message}`);
+        }
+    });
+
+    ws.on('close', () => {
+        logToClients('Web client disconnected.');
+    });
+});
+
+let currentPort = process.env.PORT || 3000;
+const MAX_PORT_RETRIES = 10;
+let portRetries = 0;
+
+function startServer() {
+    server.listen(currentPort, () => {
+        console.log(`Server is listening on port ${currentPort}`);
+        console.log(`Open http://localhost:${currentPort} in your browser`);
+    });
+}
+
+server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+        if (portRetries < MAX_PORT_RETRIES) {
+            console.warn(`Port ${currentPort} is already in use. Trying next port...`);
+            currentPort++;
+            portRetries++;
+            server.close(() => {
+                startServer();
+            });
+        } else {
+            console.error('Could not find an available port in the specified range.');
+        }
+    } else {
+        console.error('An error occurred:', e);
+    }
+});
+
+startServer();
+
+
+---
+
+# File: package.json
+
+{
+  "name": "onyx-osc-web-remote",
+  "version": "1.0.0",
+  "description": "A web-based OSC remote for Obsidian ONYX.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "onyx",
+    "obsidian",
+    "osc",
+    "lighting"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-osc": "^6.0.0",
+    "ws": "^8.12.0"
+  }
+}
+
+
+---
+
+# File: package-lock.json
+
+{
+  "name": "onyx-osc-web-remote",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "onyx-osc-web-remote",
+      "version": "1.0.0",
+      "license": "MIT",
+      "dependencies": {
+        "express": "^4.18.2",
+        "node-osc": "^6.0.0",
+        "ws": "^8.12.0"
+      }
+    },
+    "node_modules/accepts": {
+      "version": "1.3.8",
+      "resolved": "https://registry.npmjs.org/accepts/-/accepts-1.3.8.tgz",
+      "integrity": "sha512-PYAthTa2m2VKxuvSD3DPC/Gy+U+sOA1LAuT8mkmRuvw+NACSaeXEQ+NHcVF7rONl6qcaxV3Uuemwawk+7+SJLw==",
+      "license": "MIT",
+      "dependencies": {
+        "mime-types": "~2.1.34",
+        "negotiator": "0.6.3"
+      },
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/array-flatten": {
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/array-flatten/-/array-flatten-1.1.1.tgz",
+      "integrity": "sha512-PCVAQswWemu6UdxsDFFX/+gVeYqKAod3D3UVm91jHwynguOwAvYPhx8nNlM++NqRcK6CxxpUafjmhIdKiHibqg==",
+      "license": "MIT"
+    },
+    "node_modules/binpack": {
+      "version": "0.1.0",
+      "resolved": "https://registry.npmjs.org/binpack/-/binpack-0.1.0.tgz",
+      "integrity": "sha512-KcSrsGiIKgklTWweVb9XnZPWO1/rGSsK3fwR7VnbDPbLKPlkvSKd/ZrJ1W712r6HzH5u0fa/AZCftATO09x8Aw=="
+    },
+    "node_modules/body-parser": {
+      "version": "1.20.3",
+      "resolved": "https://registry.npmjs.org/body-parser/-/body-parser-1.20.3.tgz",
+      "integrity": "sha512-7rAxByjUMqQ3/bHJy7D6OGXvx/MMc4IqBn/X0fcM1QUcAItpZrBEYhWGem+tzXH90c+G01ypMcYJBO9Y30203g==",
+      "license": "MIT",
+      "dependencies": {
+        "bytes": "3.1.2",
+        "content-type": "~1.0.5",
+        "debug": "2.6.9",
+        "depd": "2.0.0",
+        "destroy": "1.2.0",
+        "http-errors": "2.0.0",
+        "iconv-lite": "0.4.24",
+        "on-finished": "2.4.1",
+        "qs": "6.13.0",
+        "raw-body": "2.5.2",
+        "type-is": "~1.6.18",
+        "unpipe": "1.0.0"
+      },
+      "engines": {
+        "node": ">= 0.8",
+        "npm": "1.2.8000 || >= 1.4.16"
+      }
+    },
+    "node_modules/bytes": {
+      "version": "3.1.2",
+      "resolved": "https://registry.npmjs.org/bytes/-/bytes-3.1.2.tgz",
+      "integrity": "sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/call-bind-apply-helpers": {
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/call-bind-apply-helpers/-/call-bind-apply-helpers-1.0.2.tgz",
+      "integrity": "sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==",
+      "license": "MIT",
+      "dependencies": {
+        "es-errors": "^1.3.0",
+        "function-bind": "^1.1.2"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/call-bound": {
+      "version": "1.0.4",
+      "resolved": "https://registry.npmjs.org/call-bound/-/call-bound-1.0.4.tgz",
+      "integrity": "sha512-+ys997U96po4Kx/ABpBCqhA9EuxJaQWDQg7295H4hBphv3IZg0boBKuwYpt4YXp6MZ5AmZQnU/tyMTlRpaSejg==",
+      "license": "MIT",
+      "dependencies": {
+        "call-bind-apply-helpers": "^1.0.2",
+        "get-intrinsic": "^1.3.0"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/content-disposition": {
+      "version": "0.5.4",
+      "resolved": "https://registry.npmjs.org/content-disposition/-/content-disposition-0.5.4.tgz",
+      "integrity": "sha512-FveZTNuGw04cxlAiWbzi6zTAL/lhehaWbTtgluJh4/E95DqMwTmha3KZN1aAWA8cFIhHzMZUvLevkw5Rqk+tSQ==",
+      "license": "MIT",
+      "dependencies": {
+        "safe-buffer": "5.2.1"
+      },
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/content-type": {
+      "version": "1.0.5",
+      "resolved": "https://registry.npmjs.org/content-type/-/content-type-1.0.5.tgz",
+      "integrity": "sha512-nTjqfcBFEipKdXCv4YDQWCfmcLZKm81ldF0pAopTvyrFGVbcR6P/VAAd5G7N+0tTr8QqiU0tFadD6FK4NtJwOA==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/cookie": {
+      "version": "0.7.1",
+      "resolved": "https://registry.npmjs.org/cookie/-/cookie-0.7.1.tgz",
+      "integrity": "sha512-6DnInpx7SJ2AK3+CTUE/ZM0vWTUboZCegxhC2xiIydHR9jNuTAASBrfEpHhiGOZw/nX51bHt6YQl8jsGo4y/0w==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/cookie-signature": {
+      "version": "1.0.6",
+      "resolved": "https://registry.npmjs.org/cookie-signature/-/cookie-signature-1.0.6.tgz",
+      "integrity": "sha512-QADzlaHc8icV8I7vbaJXJwod9HWYp8uCqf1xa4OfNu1T7JVxQIrUgOWtHdNDtPiywmFbiS12VjotIXLrKM3orQ==",
+      "license": "MIT"
+    },
+    "node_modules/debug": {
+      "version": "2.6.9",
+      "resolved": "https://registry.npmjs.org/debug/-/debug-2.6.9.tgz",
+      "integrity": "sha512-bC7ElrdJaJnPbAP+1EotYvqZsb3ecl5wi6Bfi6BJTUcNowp6cvspg0jXznRTKDjm/E7AdgFBVeAPVMNcKGsHMA==",
+      "license": "MIT",
+      "dependencies": {
+        "ms": "2.0.0"
+      }
+    },
+    "node_modules/depd": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/depd/-/depd-2.0.0.tgz",
+      "integrity": "sha512-g7nH6P6dyDioJogAAGprGpCtVImJhpPk/roCzdb3fIh61/s/nPsfR6onyMwkCAR/OlC3yBC0lESvUoQEAssIrw==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/destroy": {
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/destroy/-/destroy-1.2.0.tgz",
+      "integrity": "sha512-2sJGJTaXIIaR1w4iJSNoN0hnMY7Gpc/n8D4qSCJw8QqFWXf7cuAgnEHxBpweaVcPevC2l3KpjYCx3NypQQgaJg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8",
+        "npm": "1.2.8000 || >= 1.4.16"
+      }
+    },
+    "node_modules/dunder-proto": {
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/dunder-proto/-/dunder-proto-1.0.1.tgz",
+      "integrity": "sha512-KIN/nDJBQRcXw0MLVhZE9iQHmG68qAVIBg9CqmUYjmQIhgij9U5MFvrqkUL5FbtyyzZuOeOt0zdeRe4UY7ct+A==",
+      "license": "MIT",
+      "dependencies": {
+        "call-bind-apply-helpers": "^1.0.1",
+        "es-errors": "^1.3.0",
+        "gopd": "^1.2.0"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/ee-first": {
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/ee-first/-/ee-first-1.1.1.tgz",
+      "integrity": "sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==",
+      "license": "MIT"
+    },
+    "node_modules/encodeurl": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/encodeurl/-/encodeurl-2.0.0.tgz",
+      "integrity": "sha512-Q0n9HRi4m6JuGIV1eFlmvJB7ZEVxu93IrMyiMsGC0lrMJMWzRgx6WGquyfQgZVb31vhGgXnfmPNNXmxnOkRBrg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/es-define-property": {
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/es-define-property/-/es-define-property-1.0.1.tgz",
+      "integrity": "sha512-e3nRfgfUZ4rNGL232gUgX06QNyyez04KdjFrF+LTRoOXmrOgFKDg4BCdsjW8EnT69eqdYGmRpJwiPVYNrCaW3g==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/es-errors": {
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/es-errors/-/es-errors-1.3.0.tgz",
+      "integrity": "sha512-Zf5H2Kxt2xjTvbJvP2ZWLEICxA6j+hAmMzIlypy4xcBg1vKVnx89Wy0GbS+kf5cwCVFFzdCFh2XSCFNULS6csw==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/es-object-atoms": {
+      "version": "1.1.1",
+      "resolved": "https://registry.npmjs.org/es-object-atoms/-/es-object-atoms-1.1.1.tgz",
+      "integrity": "sha512-FGgH2h8zKNim9ljj7dankFPcICIK9Cp5bm+c2gQSYePhpaG5+esrLODihIorn+Pe6FGJzWhXQotPv73jTaldXA==",
+      "license": "MIT",
+      "dependencies": {
+        "es-errors": "^1.3.0"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/escape-html": {
+      "version": "1.0.3",
+      "resolved": "https://registry.npmjs.org/escape-html/-/escape-html-1.0.3.tgz",
+      "integrity": "sha512-NiSupZ4OeuGwr68lGIeym/ksIZMJodUGOSCZ/FSnTxcrekbvqrgdUxlJOMpijaKZVjAJrWrGs/6Jy8OMuyj9ow==",
+      "license": "MIT"
+    },
+    "node_modules/etag": {
+      "version": "1.8.1",
+      "resolved": "https://registry.npmjs.org/etag/-/etag-1.8.1.tgz",
+      "integrity": "sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/express": {
+      "version": "4.21.2",
+      "resolved": "https://registry.npmjs.org/express/-/express-4.21.2.tgz",
+      "integrity": "sha512-28HqgMZAmih1Czt9ny7qr6ek2qddF4FclbMzwhCREB6OFfH+rXAnuNCwo1/wFvrtbgsQDb4kSbX9de9lFbrXnA==",
+      "license": "MIT",
+      "dependencies": {
+        "accepts": "~1.3.8",
+        "array-flatten": "1.1.1",
+        "body-parser": "1.20.3",
+        "content-disposition": "0.5.4",
+        "content-type": "~1.0.4",
+        "cookie": "0.7.1",
+        "cookie-signature": "1.0.6",
+        "debug": "2.6.9",
+        "depd": "2.0.0",
+        "encodeurl": "~2.0.0",
+        "escape-html": "~1.0.3",
+        "etag": "~1.8.1",
+        "finalhandler": "1.3.1",
+        "fresh": "0.5.2",
+        "http-errors": "2.0.0",
+        "merge-descriptors": "1.0.3",
+        "methods": "~1.1.2",
+        "on-finished": "2.4.1",
+        "parseurl": "~1.3.3",
+        "path-to-regexp": "0.1.12",
+        "proxy-addr": "~2.0.7",
+        "qs": "6.13.0",
+        "range-parser": "~1.2.1",
+        "safe-buffer": "5.2.1",
+        "send": "0.19.0",
+        "serve-static": "1.16.2",
+        "setprototypeof": "1.2.0",
+        "statuses": "2.0.1",
+        "type-is": "~1.6.18",
+        "utils-merge": "1.0.1",
+        "vary": "~1.1.2"
+      },
+      "engines": {
+        "node": ">= 0.10.0"
+      },
+      "funding": {
+        "type": "opencollective",
+        "url": "https://opencollective.com/express"
+      }
+    },
+    "node_modules/finalhandler": {
+      "version": "1.3.1",
+      "resolved": "https://registry.npmjs.org/finalhandler/-/finalhandler-1.3.1.tgz",
+      "integrity": "sha512-6BN9trH7bp3qvnrRyzsBz+g3lZxTNZTbVO2EV1CS0WIcDbawYVdYvGflME/9QP0h0pYlCDBCTjYa9nZzMDpyxQ==",
+      "license": "MIT",
+      "dependencies": {
+        "debug": "2.6.9",
+        "encodeurl": "~2.0.0",
+        "escape-html": "~1.0.3",
+        "on-finished": "2.4.1",
+        "parseurl": "~1.3.3",
+        "statuses": "2.0.1",
+        "unpipe": "~1.0.0"
+      },
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/forwarded": {
+      "version": "0.2.0",
+      "resolved": "https://registry.npmjs.org/forwarded/-/forwarded-0.2.0.tgz",
+      "integrity": "sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/fresh": {
+      "version": "0.5.2",
+      "resolved": "https://registry.npmjs.org/fresh/-/fresh-0.5.2.tgz",
+      "integrity": "sha512-zJ2mQYM18rEFOudeV4GShTGIQ7RbzA7ozbU9I/XBpm7kqgMywgmylMwXHxZJmkVoYkna9d2pVXVXPdYTP9ej8Q==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/function-bind": {
+      "version": "1.1.2",
+      "resolved": "https://registry.npmjs.org/function-bind/-/function-bind-1.1.2.tgz",
+      "integrity": "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==",
+      "license": "MIT",
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/get-intrinsic": {
+      "version": "1.3.0",
+      "resolved": "https://registry.npmjs.org/get-intrinsic/-/get-intrinsic-1.3.0.tgz",
+      "integrity": "sha512-9fSjSaos/fRIVIp+xSJlE6lfwhES7LNtKaCBIamHsjr2na1BiABJPo0mOjjz8GJDURarmCPGqaiVg5mfjb98CQ==",
+      "license": "MIT",
+      "dependencies": {
+        "call-bind-apply-helpers": "^1.0.2",
+        "es-define-property": "^1.0.1",
+        "es-errors": "^1.3.0",
+        "es-object-atoms": "^1.1.1",
+        "function-bind": "^1.1.2",
+        "get-proto": "^1.0.1",
+        "gopd": "^1.2.0",
+        "has-symbols": "^1.1.0",
+        "hasown": "^2.0.2",
+        "math-intrinsics": "^1.1.0"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/get-proto": {
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/get-proto/-/get-proto-1.0.1.tgz",
+      "integrity": "sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==",
+      "license": "MIT",
+      "dependencies": {
+        "dunder-proto": "^1.0.1",
+        "es-object-atoms": "^1.0.0"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/gopd": {
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/gopd/-/gopd-1.2.0.tgz",
+      "integrity": "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/has-symbols": {
+      "version": "1.1.0",
+      "resolved": "https://registry.npmjs.org/has-symbols/-/has-symbols-1.1.0.tgz",
+      "integrity": "sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/hasown": {
+      "version": "2.0.2",
+      "resolved": "https://registry.npmjs.org/hasown/-/hasown-2.0.2.tgz",
+      "integrity": "sha512-0hJU9SCPvmMzIBdZFqNPXWa6dqh7WdH0cII9y+CyS8rG3nL48Bclra9HmKhVVUHyPWNH5Y7xDwAB7bfgSjkUMQ==",
+      "license": "MIT",
+      "dependencies": {
+        "function-bind": "^1.1.2"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/http-errors": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/http-errors/-/http-errors-2.0.0.tgz",
+      "integrity": "sha512-FtwrG/euBzaEjYeRqOgly7G0qviiXoJWnvEH2Z1plBdXgbyjv34pHTSb9zoeHMyDy33+DWy5Wt9Wo+TURtOYSQ==",
+      "license": "MIT",
+      "dependencies": {
+        "depd": "2.0.0",
+        "inherits": "2.0.4",
+        "setprototypeof": "1.2.0",
+        "statuses": "2.0.1",
+        "toidentifier": "1.0.1"
+      },
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/iconv-lite": {
+      "version": "0.4.24",
+      "resolved": "https://registry.npmjs.org/iconv-lite/-/iconv-lite-0.4.24.tgz",
+      "integrity": "sha512-v3MXnZAcvnywkTUEZomIActle7RXXeedOR31wwl7VlyoXO4Qi9arvSenNQWne1TcRwhCL1HwLI21bEqdpj8/rA==",
+      "license": "MIT",
+      "dependencies": {
+        "safer-buffer": ">= 2.1.2 < 3"
+      },
+      "engines": {
+        "node": ">=0.10.0"
+      }
+    },
+    "node_modules/inherits": {
+      "version": "2.0.4",
+      "resolved": "https://registry.npmjs.org/inherits/-/inherits-2.0.4.tgz",
+      "integrity": "sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==",
+      "license": "ISC"
+    },
+    "node_modules/ipaddr.js": {
+      "version": "1.9.1",
+      "resolved": "https://registry.npmjs.org/ipaddr.js/-/ipaddr.js-1.9.1.tgz",
+      "integrity": "sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.10"
+      }
+    },
+    "node_modules/math-intrinsics": {
+      "version": "1.1.0",
+      "resolved": "https://registry.npmjs.org/math-intrinsics/-/math-intrinsics-1.1.0.tgz",
+      "integrity": "sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4"
+      }
+    },
+    "node_modules/media-typer": {
+      "version": "0.3.0",
+      "resolved": "https://registry.npmjs.org/media-typer/-/media-typer-0.3.0.tgz",
+      "integrity": "sha512-dq+qelQ9akHpcOl/gUVRTxVIOkAJ1wR3QAvb4RsVjS8oVoFjDGTc679wJYmUmknUF5HwMLOgb5O+a3KxfWapPQ==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/merge-descriptors": {
+      "version": "1.0.3",
+      "resolved": "https://registry.npmjs.org/merge-descriptors/-/merge-descriptors-1.0.3.tgz",
+      "integrity": "sha512-gaNvAS7TZ897/rVaZ0nMtAyxNyi/pdbjbAwUpFQpN70GqnVfOiXpeUUMKRBmzXaSQ8DdTX4/0ms62r2K+hE6mQ==",
+      "license": "MIT",
+      "funding": {
+        "url": "https://github.com/sponsors/sindresorhus"
+      }
+    },
+    "node_modules/methods": {
+      "version": "1.1.2",
+      "resolved": "https://registry.npmjs.org/methods/-/methods-1.1.2.tgz",
+      "integrity": "sha512-iclAHeNqNm68zFtnZ0e+1L2yUIdvzNoauKU4WBA3VvH/vPFieF7qfRlwUZU+DA9P9bPXIS90ulxoUoCH23sV2w==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/mime": {
+      "version": "1.6.0",
+      "resolved": "https://registry.npmjs.org/mime/-/mime-1.6.0.tgz",
+      "integrity": "sha512-x0Vn8spI+wuJ1O6S7gnbaQg8Pxh4NNHb7KSINmEWKiPE4RKOplvijn+NkmYmmRgP68mc70j2EbeTFRsrswaQeg==",
+      "license": "MIT",
+      "bin": {
+        "mime": "cli.js"
+      },
+      "engines": {
+        "node": ">=4"
+      }
+    },
+    "node_modules/mime-db": {
+      "version": "1.52.0",
+      "resolved": "https://registry.npmjs.org/mime-db/-/mime-db-1.52.0.tgz",
+      "integrity": "sha512-sPU4uV7dYlvtWJxwwxHD0PuihVNiE7TyAbQ5SWxDCB9mUYvOgroQOwYQQOKPJ8CIbE+1ETVlOoK1UC2nU3gYvg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/mime-types": {
+      "version": "2.1.35",
+      "resolved": "https://registry.npmjs.org/mime-types/-/mime-types-2.1.35.tgz",
+      "integrity": "sha512-ZDY+bPm5zTTF+YpCrAU9nK0UgICYPT0QtT1NZWFv4s++TNkcgVaT0g6+4R2uI4MjQjzysHB1zxuWL50hzaeXiw==",
+      "license": "MIT",
+      "dependencies": {
+        "mime-db": "1.52.0"
+      },
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/ms": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/ms/-/ms-2.0.0.tgz",
+      "integrity": "sha512-Tpp60P6IUJDTuOq/5Z8cdskzJujfwqfOTkrwIwj7IRISpnkJnT6SyJ4PCPnGMoFjC9ddhal5KVIYtAt97ix05A==",
+      "license": "MIT"
+    },
+    "node_modules/negotiator": {
+      "version": "0.6.3",
+      "resolved": "https://registry.npmjs.org/negotiator/-/negotiator-0.6.3.tgz",
+      "integrity": "sha512-+EUsqGPLsM+j/zdChZjsnX51g4XrHFOIXwfnCVPGlQk/k5giakcKsuxCObBRu6DSm9opw/O6slWbJdghQM4bBg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/node-osc": {
+      "version": "6.1.16",
+      "resolved": "https://registry.npmjs.org/node-osc/-/node-osc-6.1.16.tgz",
+      "integrity": "sha512-BXLrzIz3dd21fMWJZvyHYIxnAI5fG8TDKZLIEkMR4ic+zne0seuvTlvIkE3NK0nUeynjvxq9BStSIi4mUeU5yg==",
+      "license": "LGPL-2.1",
+      "dependencies": {
+        "osc-min": "^1.1.1"
+      },
+      "engines": {
+        "node": "^12.22 || ^14.13 || >=16"
+      }
+    },
+    "node_modules/object-inspect": {
+      "version": "1.13.4",
+      "resolved": "https://registry.npmjs.org/object-inspect/-/object-inspect-1.13.4.tgz",
+      "integrity": "sha512-W67iLl4J2EXEGTbfeHCffrjDfitvLANg0UlX3wFUUSTx92KXRFegMHUVgSqE+wvhAbi4WqjGg9czysTV2Epbew==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/on-finished": {
+      "version": "2.4.1",
+      "resolved": "https://registry.npmjs.org/on-finished/-/on-finished-2.4.1.tgz",
+      "integrity": "sha512-oVlzkg3ENAhCk2zdv7IJwd/QUD4z2RxRwpkcGY8psCVcCYZNq4wYnVWALHM+brtuJjePWiYF/ClmuDr8Ch5+kg==",
+      "license": "MIT",
+      "dependencies": {
+        "ee-first": "1.1.1"
+      },
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/osc-min": {
+      "version": "1.1.2",
+      "resolved": "https://registry.npmjs.org/osc-min/-/osc-min-1.1.2.tgz",
+      "integrity": "sha512-8DbiO8ME85R75stgNVCZtHxB9MNBBNcyy+isNBXrsFeinXGjwNAauvKVmGlfRas5VJWC/mhzIx7spR2gFvWxvg==",
+      "license": "Zlib",
+      "dependencies": {
+        "binpack": "~0"
+      },
+      "engines": {
+        "node": ">=0.10.0"
+      }
+    },
+    "node_modules/parseurl": {
+      "version": "1.3.3",
+      "resolved": "https://registry.npmjs.org/parseurl/-/parseurl-1.3.3.tgz",
+      "integrity": "sha512-CiyeOxFT/JZyN5m0z9PfXw4SCBJ6Sygz1Dpl0wqjlhDEGGBP1GnsUVEL0p63hoG1fcj3fHynXi9NYO4nWOL+qQ==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/path-to-regexp": {
+      "version": "0.1.12",
+      "resolved": "https://registry.npmjs.org/path-to-regexp/-/path-to-regexp-0.1.12.tgz",
+      "integrity": "sha512-RA1GjUVMnvYFxuqovrEqZoxxW5NUZqbwKtYz/Tt7nXerk0LbLblQmrsgdeOxV5SFHf0UDggjS/bSeOZwt1pmEQ==",
+      "license": "MIT"
+    },
+    "node_modules/proxy-addr": {
+      "version": "2.0.7",
+      "resolved": "https://registry.npmjs.org/proxy-addr/-/proxy-addr-2.0.7.tgz",
+      "integrity": "sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==",
+      "license": "MIT",
+      "dependencies": {
+        "forwarded": "0.2.0",
+        "ipaddr.js": "1.9.1"
+      },
+      "engines": {
+        "node": ">= 0.10"
+      }
+    },
+    "node_modules/qs": {
+      "version": "6.13.0",
+      "resolved": "https://registry.npmjs.org/qs/-/qs-6.13.0.tgz",
+      "integrity": "sha512-+38qI9SOr8tfZ4QmJNplMUxqjbe7LKvvZgWdExBOmd+egZTtjLB67Gu0HRX3u/XOq7UU2Nx6nsjvS16Z9uwfpg==",
+      "license": "BSD-3-Clause",
+      "dependencies": {
+        "side-channel": "^1.0.6"
+      },
+      "engines": {
+        "node": ">=0.6"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/range-parser": {
+      "version": "1.2.1",
+      "resolved": "https://registry.npmjs.org/range-parser/-/range-parser-1.2.1.tgz",
+      "integrity": "sha512-Hrgsx+orqoygnmhFbKaHE6c296J+HTAQXoxEF6gNupROmmGJRoyzfG3ccAveqCBrwr/2yxQ5BVd/GTl5agOwSg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/raw-body": {
+      "version": "2.5.2",
+      "resolved": "https://registry.npmjs.org/raw-body/-/raw-body-2.5.2.tgz",
+      "integrity": "sha512-8zGqypfENjCIqGhgXToC8aB2r7YrBX+AQAfIPs/Mlk+BtPTztOvTS01NRW/3Eh60J+a48lt8qsCzirQ6loCVfA==",
+      "license": "MIT",
+      "dependencies": {
+        "bytes": "3.1.2",
+        "http-errors": "2.0.0",
+        "iconv-lite": "0.4.24",
+        "unpipe": "1.0.0"
+      },
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/safe-buffer": {
+      "version": "5.2.1",
+      "resolved": "https://registry.npmjs.org/safe-buffer/-/safe-buffer-5.2.1.tgz",
+      "integrity": "sha512-rp3So07KcdmmKbGvgaNxQSJr7bGVSVk5S9Eq1F+ppbRo70+YeaDxkw5Dd8NPN+GD6bjnYm2VuPuCXmpuYvmCXQ==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/feross"
+        },
+        {
+          "type": "patreon",
+          "url": "https://www.patreon.com/feross"
+        },
+        {
+          "type": "consulting",
+          "url": "https://feross.org/support"
+        }
+      ],
+      "license": "MIT"
+    },
+    "node_modules/safer-buffer": {
+      "version": "2.1.2",
+      "resolved": "https://registry.npmjs.org/safer-buffer/-/safer-buffer-2.1.2.tgz",
+      "integrity": "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==",
+      "license": "MIT"
+    },
+    "node_modules/send": {
+      "version": "0.19.0",
+      "resolved": "https://registry.npmjs.org/send/-/send-0.19.0.tgz",
+      "integrity": "sha512-dW41u5VfLXu8SJh5bwRmyYUbAoSB3c9uQh6L8h/KtsFREPWpbX1lrljJo186Jc4nmci/sGUZ9a0a0J2zgfq2hw==",
+      "license": "MIT",
+      "dependencies": {
+        "debug": "2.6.9",
+        "depd": "2.0.0",
+        "destroy": "1.2.0",
+        "encodeurl": "~1.0.2",
+        "escape-html": "~1.0.3",
+        "etag": "~1.8.1",
+        "fresh": "0.5.2",
+        "http-errors": "2.0.0",
+        "mime": "1.6.0",
+        "ms": "2.1.3",
+        "on-finished": "2.4.1",
+        "range-parser": "~1.2.1",
+        "statuses": "2.0.1"
+      },
+      "engines": {
+        "node": ">= 0.8.0"
+      }
+    },
+    "node_modules/send/node_modules/encodeurl": {
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/encodeurl/-/encodeurl-1.0.2.tgz",
+      "integrity": "sha512-TPJXq8JqFaVYm2CWmPvnP2Iyo4ZSM7/QKcSmuMLDObfpH5fi7RUGmd/rTDf+rut/saiDiQEeVTNgAmJEdAOx0w==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/send/node_modules/ms": {
+      "version": "2.1.3",
+      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
+      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
+      "license": "MIT"
+    },
+    "node_modules/serve-static": {
+      "version": "1.16.2",
+      "resolved": "https://registry.npmjs.org/serve-static/-/serve-static-1.16.2.tgz",
+      "integrity": "sha512-VqpjJZKadQB/PEbEwvFdO43Ax5dFBZ2UECszz8bQ7pi7wt//PWe1P6MN7eCnjsatYtBT6EuiClbjSWP2WrIoTw==",
+      "license": "MIT",
+      "dependencies": {
+        "encodeurl": "~2.0.0",
+        "escape-html": "~1.0.3",
+        "parseurl": "~1.3.3",
+        "send": "0.19.0"
+      },
+      "engines": {
+        "node": ">= 0.8.0"
+      }
+    },
+    "node_modules/setprototypeof": {
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/setprototypeof/-/setprototypeof-1.2.0.tgz",
+      "integrity": "sha512-E5LDX7Wrp85Kil5bhZv46j8jOeboKq5JMmYM3gVGdGH8xFpPWXUMsNrlODCrkoxMEeNi/XZIwuRvY4XNwYMJpw==",
+      "license": "ISC"
+    },
+    "node_modules/side-channel": {
+      "version": "1.1.0",
+      "resolved": "https://registry.npmjs.org/side-channel/-/side-channel-1.1.0.tgz",
+      "integrity": "sha512-ZX99e6tRweoUXqR+VBrslhda51Nh5MTQwou5tnUDgbtyM0dBgmhEDtWGP/xbKn6hqfPRHujUNwz5fy/wbbhnpw==",
+      "license": "MIT",
+      "dependencies": {
+        "es-errors": "^1.3.0",
+        "object-inspect": "^1.13.3",
+        "side-channel-list": "^1.0.0",
+        "side-channel-map": "^1.0.1",
+        "side-channel-weakmap": "^1.0.2"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/side-channel-list": {
+      "version": "1.0.0",
+      "resolved": "https://registry.npmjs.org/side-channel-list/-/side-channel-list-1.0.0.tgz",
+      "integrity": "sha512-FCLHtRD/gnpCiCHEiJLOwdmFP+wzCmDEkc9y7NsYxeF4u7Btsn1ZuwgwJGxImImHicJArLP4R0yX4c2KCrMrTA==",
+      "license": "MIT",
+      "dependencies": {
+        "es-errors": "^1.3.0",
+        "object-inspect": "^1.13.3"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/side-channel-map": {
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/side-channel-map/-/side-channel-map-1.0.1.tgz",
+      "integrity": "sha512-VCjCNfgMsby3tTdo02nbjtM/ewra6jPHmpThenkTYh8pG9ucZ/1P8So4u4FGBek/BjpOVsDCMoLA/iuBKIFXRA==",
+      "license": "MIT",
+      "dependencies": {
+        "call-bound": "^1.0.2",
+        "es-errors": "^1.3.0",
+        "get-intrinsic": "^1.2.5",
+        "object-inspect": "^1.13.3"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/side-channel-weakmap": {
+      "version": "1.0.2",
+      "resolved": "https://registry.npmjs.org/side-channel-weakmap/-/side-channel-weakmap-1.0.2.tgz",
+      "integrity": "sha512-WPS/HvHQTYnHisLo9McqBHOJk2FkHO/tlpvldyrnem4aeQp4hai3gythswg6p01oSoTl58rcpiFAjF2br2Ak2A==",
+      "license": "MIT",
+      "dependencies": {
+        "call-bound": "^1.0.2",
+        "es-errors": "^1.3.0",
+        "get-intrinsic": "^1.2.5",
+        "object-inspect": "^1.13.3",
+        "side-channel-map": "^1.0.1"
+      },
+      "engines": {
+        "node": ">= 0.4"
+      },
+      "funding": {
+        "url": "https://github.com/sponsors/ljharb"
+      }
+    },
+    "node_modules/statuses": {
+      "version": "2.0.1",
+      "resolved": "https://registry.npmjs.org/statuses/-/statuses-2.0.1.tgz",
+      "integrity": "sha512-RwNA9Z/7PrK06rYLIzFMlaF+l73iwpzsqRIFgbMLbTcLD6cOao82TaWefPXQvB2fOC4AjuYSEndS7N/mTCbkdQ==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/toidentifier": {
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/toidentifier/-/toidentifier-1.0.1.tgz",
+      "integrity": "sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==",
+      "license": "MIT",
+      "engines": {
+        "node": ">=0.6"
+      }
+    },
+    "node_modules/type-is": {
+      "version": "1.6.18",
+      "resolved": "https://registry.npmjs.org/type-is/-/type-is-1.6.18.tgz",
+      "integrity": "sha512-TkRKr9sUTxEH8MdfuCSP7VizJyzRNMjj2J2do2Jr3Kym598JVdEksuzPQCnlFPW4ky9Q+iA+ma9BGm06XQBy8g==",
+      "license": "MIT",
+      "dependencies": {
+        "media-typer": "0.3.0",
+        "mime-types": "~2.1.24"
+      },
+      "engines": {
+        "node": ">= 0.6"
+      }
+    },
+    "node_modules/unpipe": {
+      "version": "1.0.0",
+      "resolved": "https://registry.npmjs.org/unpipe/-/unpipe-1.0.0.tgz",
+      "integrity": "sha512-pjy2bYhSsufwWlKwPc+l3cN7+wuJlK6uz0YdJEOlQDbl6jo/YlPi4mb8agUkVC8BF7V8NuzeyPNqRksA3hztKQ==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/utils-merge": {
+      "version": "1.0.1",
+      "resolved": "https://registry.npmjs.org/utils-merge/-/utils-merge-1.0.1.tgz",
+      "integrity": "sha512-pMZTvIkT1d+TFGvDOqodOclx0QWkkgi6Tdoa8gC8ffGAAqz9pzPTZWAybbsHHoED/ztMtkv/VoYTYyShUn81hA==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.4.0"
+      }
+    },
+    "node_modules/vary": {
+      "version": "1.1.2",
+      "resolved": "https://registry.npmjs.org/vary/-/vary-1.1.2.tgz",
+      "integrity": "sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">= 0.8"
+      }
+    },
+    "node_modules/ws": {
+      "version": "8.18.3",
+      "resolved": "https://registry.npmjs.org/ws/-/ws-8.18.3.tgz",
+      "integrity": "sha512-PEIGCY5tSlUt50cqyMXfCzX+oOPqN0vuGqWzbcJ2xvnkzkq46oOpz7dQaTDBdfICb4N14+GARUDw2XV2N4tvzg==",
+      "license": "MIT",
+      "engines": {
+        "node": ">=10.0.0"
+      },
+      "peerDependencies": {
+        "bufferutil": "^4.0.1",
+        "utf-8-validate": ">=5.0.2"
+      },
+      "peerDependenciesMeta": {
+        "bufferutil": {
+          "optional": true
+        },
+        "utf-8-validate": {
+          "optional": true
+        }
+      }
+    }
+  }
+}
+
+
+---
+
+# File: nodejs_osc_bridge.js
+
+// ONYX OSC Bridge Server - Node.js Implementation
+// Converts WebSocket messages to OSC packets for ONYX lighting console control
+
+const WebSocket = require('ws');
+const osc = require('node-osc');
+const express = require('express');
+const cors = require('cors');
+const path = require('path');
+
+class ONYXOSCBridge {
+    constructor(config = {}) {
+        this.config = {
+            websocketPort: config.websocketPort || 6000,
+            httpPort: config.httpPort || 6001,
+            onyxHost: config.onyxHost || '127.0.0.1',
+            onyxPort: config.onyxPort || 8000,
+            localOSCPort: config.localOSCPort || 8001,
+            ...config
+        };
+        
+        this.clients = new Map();
+        this.oscClient = null;
+        this.oscServer = null;
+        this.wss = null;
+        this.app = null;
+        
+        this.messageQueue = [];
+        this.isProcessingQueue = false;
+        
+        console.log('🎛️  ONYX OSC Bridge Server initialized');
+        console.log('📡 Configuration:', this.config);
+    }
+
+    async start() {
+        try {
+            await this.initOSC();
+            await this.initWebSocket();
+            await this.initHTTPServer();
+            
+            console.log('✅ ONYX OSC Bridge Server started successfully');
+            console.log(`🌐 WebSocket Server: ws://localhost:${this.config.websocketPort}`);
+            console.log(`🌐 HTTP Server: http://localhost:${this.config.httpPort}`);
+            console.log(`🎛️  ONYX Console: ${this.config.onyxHost}:${this.config.onyxPort}`);
+            
+        } catch (error) {
+            console.error('❌ Failed to start server:', error);
+            process.exit(1);
+        }
+    }
+
+    async initOSC() {
+        return new Promise((resolve, reject) => {
+            try {
+                // Create OSC client to send messages to ONYX
+                this.oscClient = new osc.Client(this.config.onyxHost, this.config.onyxPort);
+                
+                // Create OSC server to receive messages from ONYX (for feedback)
+                this.oscServer = new osc.Server(this.config.localOSCPort, '0.0.0.0', () => {
+                    console.log(`🎵 OSC Server listening on port ${this.config.localOSCPort}`);
+                    resolve();
+                });
+
+                // Handle incoming OSC messages from ONYX (feedback)
+                this.oscServer.on('message', (msg) => {
+                    this.handleOSCFeedback(msg);
+                });
+
+                this.oscServer.on('error', (error) => {
+                    console.error('❌ OSC Server error:', error);
+                });
+
+            } catch (error) {
+                reject(error);
+            }
+        });
+    }
+
+    async initWebSocket() {
+        return new Promise((resolve) => {
+            this.wss = new WebSocket.Server({ 
+                port: this.config.websocketPort,
+                perMessageDeflate: false
+            });
+
+            this.wss.on('connection', (ws, req) => {
+                const clientId = this.generateClientId();
+                const clientInfo = {
+                    id: clientId,
+                    ws: ws,
+                    ip: req.socket.remoteAddress,
+                    connectedAt: new Date(),
+                    lastActivity: new Date()
+                };
+
+                this.clients.set(clientId, clientInfo);
+                console.log(`👋 Client connected: ${clientId} from ${clientInfo.ip}`);
+                console.log(`📊 Total clients: ${this.clients.size}`);
+
+                // Send welcome message
+                ws.send(JSON.stringify({
+                    type: 'connection',
+                    status: 'connected',
+                    clientId: clientId,
+                    serverInfo: {
+                        version: '1.0.0',
+                        onyxHost: this.config.onyxHost,
+                        onyxPort: this.config.onyxPort
+                    }
+                }));
+
+                // Handle incoming WebSocket messages
+                ws.on('message', (data) => {
+                    this.handleWebSocketMessage(clientId, data);
+                });
+
+                // Handle client disconnect
+                ws.on('close', () => {
+                    this.clients.delete(clientId);
+                    console.log(`👋 Client disconnected: ${clientId}`);
+                    console.log(`📊 Total clients: ${this.clients.size}`);
+                });
+
+                // Handle WebSocket errors
+                ws.on('error', (error) => {
+                    console.error(`❌ WebSocket error for client ${clientId}:`, error);
+                    this.clients.delete(clientId);
+                });
+            });
+
+            console.log(`🔌 WebSocket server started on port ${this.config.websocketPort}`);
+            resolve();
+        });
+    }
+
+    async initHTTPServer() {
+        return new Promise((resolve) => {
+            this.app = express();
+            
+            this.app.use(cors());
+            this.app.use(express.json());
+            this.app.use(express.static('public'));
+
+            // API endpoints
+            this.app.get('/api/status', (req, res) => {
+                res.json({
+                    status: 'running',
+                    clients: this.clients.size,
+                    config: this.config,
+                    uptime: process.uptime()
+                });
+            });
+
+            this.app.post('/api/osc', (req, res) => {
+                try {
+                    const { address, args = [] } = req.body;
+                    this.sendOSCMessage(address, args);
+                    res.json({ success: true, message: 'OSC message sent' });
+                } catch (error) {
+                    res.status(500).json({ success: false, error: error.message });
+                }
+            });
+
+            this.app.get('/api/clients', (req, res) => {
+                const clientList = Array.from(this.clients.values()).map(client => ({
+                    id: client.id,
+                    ip: client.ip,
+                    connectedAt: client.connectedAt,
+                    lastActivity: client.lastActivity
+                }));
+                res.json(clientList);
+            });
+
+            this.app.listen(this.config.httpPort, () => {
+                console.log(`🌐 HTTP server started on port ${this.config.httpPort}`);
+                resolve();
+            });
+        });
+    }
+
+    handleWebSocketMessage(clientId, data) {
+        try {
+            const client = this.clients.get(clientId);
+            if (!client) return;
+
+            client.lastActivity = new Date();
+            
+            const message = JSON.parse(data.toString());
+            console.log(`📨 Message from ${clientId}:`, message);
+
+            switch (message.type) {
+                case 'osc':
+                    this.handleOSCCommand(clientId, message);
+                    break;
+                case 'ping':
+                    this.sendToClient(clientId, { type: 'pong', timestamp: Date.now() });
+                    break;
+                case 'subscribe':
+                    this.handleSubscription(clientId, message);
+                    break;
+                default:
+                    console.warn(`⚠️  Unknown message type: ${message.type}`);
+            }
+
+        } catch (error) {
+            console.error(`❌ Error handling message from ${clientId}:`, error);
+            this.sendToClient(clientId, {
+                type: 'error',
+                message: 'Invalid message format'
+            });
+        }
+    }
+
+    handleOSCCommand(clientId, message) {
+        const { address, args = [], feedback = false } = message;
+        
+        if (!address || typeof address !== 'string') {
+            this.sendToClient(clientId, {
+                type: 'error',
+                message: 'Invalid OSC address'
+            });
+            return;
+        }
+
+        try {
+            // Handle special fixture query commands
+            if (address === '/fixture/scan' || address === '/patch/list' || address === '/show/fixtures') {
+                this.handleFixtureQuery(clientId, address);
+                return;
+            }
+            
+            // Handle ONYX command line interface
+            if (address === '/Mx/command' || address === '/command') {
+                this.handleOnyxCommand(clientId, address, args);
+                return;
+            }
+            
+            // Handle standard OSC commands
+            this.sendOSCMessage(address, args);
+            
+            // Send confirmation back to client
+            this.sendToClient(clientId, {
+                type: 'osc_sent',
+                address: address,
+                args: args,
+                timestamp: Date.now()
+            });
+
+            console.log(`🎵 OSC sent: ${address} ${args.join(' ')}`);
+
+        } catch (error) {
+            console.error(`❌ OSC send error:`, error);
+            this.sendToClient(clientId, {
+                type: 'error',
+                message: `Failed to send OSC: ${error.message}`
+            });
+        }
+    }
+
+    handleOnyxCommand(clientId, address, args) {
+        const command = args[0]; // ONYX command string
+        
+        console.log(`🎛️ ONYX Command: ${command}`);
+        
+        // Send ONYX command line to console
+        this.sendOSCMessage(address, args);
+        
+        // Parse command for feedback simulation (helpful for testing)
+        if (command && typeof command === 'string') {
+            this.parseOnyxCommandForFeedback(command);
+        }
+        
+        // Send confirmation
+        this.sendToClient(clientId, {
+            type: 'osc_sent',
+            address: address,
+            args: args,
+            timestamp: Date.now(),
+            message: `ONYX command sent: ${command}`
+        });
+    }
+
+    parseOnyxCommandForFeedback(command) {
+        // Parse ONYX commands to provide useful feedback to web interface
+        const upperCommand = command.toUpperCase();
+        
+        // Extract fixture numbers from commands like "FIXTURE 1 THRU 10 INTENSITY 100"
+        const fixtureMatch = upperCommand.match(/FIXTURE\s+(\d+)(?:\s+THRU\s+(\d+))?/);
+        if (fixtureMatch) {
+            const startFixture = parseInt(fixtureMatch[1]);
+            const endFixture = fixtureMatch[2] ? parseInt(fixtureMatch[2]) : startFixture;
+            
+            // Broadcast detected fixtures
+            for (let i = startFixture; i <= endFixture; i++) {
+                this.broadcastToClients({
+                    type: 'fixture_detected',
+                    fixture_id: i,
+                    fixture_name: `Fixture ${i}`,
+                    detection_method: 'command_line',
+                    command: command,
+                    timestamp: Date.now()
+                });
+            }
+        }
+        
+        // Detect attribute commands
+        if (upperCommand.includes('INTENSITY')) {
+            const intensityMatch = upperCommand.match(/INTENSITY\s+(\d+)/);
+            if (intensityMatch && fixtureMatch) {
+                const intensity = parseInt(intensityMatch[1]);
+                console.log(`📊 Command sets intensity to ${intensity}%`);
+            }
+        }
+        
+        // Detect color commands
+        if (upperCommand.includes('RED') || upperCommand.includes('GREEN') || upperCommand.includes('BLUE')) {
+            console.log(`🌈 Color command detected`);
+        }
+    }
+
+    handleFixtureQuery(clientId, address) {
+        console.log(`🔍 Processing fixture query: ${address}`);
+        
+        // Send the OSC query to ONYX
+        this.sendOSCMessage(address, []);
+        
+        // Note: ONYX should respond with fixture information via OSC feedback
+        // The response will be handled in handleOSCFeedback()
+        
+        this.sendToClient(clientId, {
+            type: 'osc_sent',
+            address: address,
+            args: [],
+            timestamp: Date.now(),
+            message: 'Fixture query sent to ONYX'
+        });
+    }
+
+    sendOSCMessage(address, args = []) {
+        if (!this.oscClient) {
+            throw new Error('OSC client not initialized');
+        }
+
+        // Convert args to appropriate types
+        const processedArgs = args.map(arg => {
+            if (typeof arg === 'string' && !isNaN(arg)) {
+                return parseFloat(arg);
+            }
+            return arg;
+        });
+
+        // Add to queue for rate limiting
+        this.messageQueue.push({ address, args: processedArgs });
+        this.processMessageQueue();
+    }
+
+    async processMessageQueue() {
+        if (this.isProcessingQueue || this.messageQueue.length === 0) {
+            return;
+        }
+
+        this.isProcessingQueue = true;
+
+        while (this.messageQueue.length > 0) {
+            const { address, args } = this.messageQueue.shift();
+            
+            try {
+                this.oscClient.send(address, ...args);
+                await this.delay(10); // 10ms delay between messages
+            } catch (error) {
+                console.error('❌ Failed to send OSC message:', error);
+            }
+        }
+
+        this.isProcessingQueue = false;
+    }
+
+    handleOSCFeedback(msg) {
+        const [address, ...args] = msg;
+        console.log(`🔄 OSC Feedback: ${address} ${args.join(' ')}`);
+
+        // Enhanced feedback handling for faders and fixtures
+        const feedbackMessage = {
+            type: 'osc_feedback',
+            address: address,
+            args: args,
+            timestamp: Date.now()
+        };
+
+        // Handle special fixture-related feedback
+        if (address.includes('/fixture/') || address.includes('/patch/') || address.includes('/show/')) {
+            this.handleFixtureFeedback(address, args);
+        }
+
+        // Check if any clients are subscribed to this address
+        const subscribedClients = Array.from(this.clients.values()).filter(client => {
+            return !client.subscriptions || 
+                   client.subscriptions.length === 0 || 
+                   client.subscriptions.some(sub => address.startsWith(sub) || address === sub);
+        });
+
+        // Send to subscribed clients only, or all if no subscriptions
+        if (subscribedClients.length > 0) {
+            subscribedClients.forEach(client => {
+                this.sendToClient(client.id, feedbackMessage);
+            });
+        } else {
+            // Broadcast to all clients if no specific subscriptions
+            this.broadcastToClients(feedbackMessage);
+        }
+
+        // Log important feedback
+        if (address.includes('/intensity') || address.includes('/master') || address.includes('/blackout')) {
+            console.log(`📊 Fader Feedback: ${address} = ${args[0]}`);
+        }
+    }
+
+    handleFixtureFeedback(address, args) {
+        console.log(`🎭 ONYX Feedback: ${address} = ${args.join(' ')}`);
+        
+        // Handle ONYX-specific feedback patterns
+        if (address.startsWith('/Mx/')) {
+            this.parseOnyxFeedback(address, args);
+        }
+        
+        // Parse fixture information from OSC feedback
+        if (address.includes('/fixture/') && address.includes('/info')) {
+            const fixtureMatch = address.match(/\/fixture\/(\d+)\/info/);
+            if (fixtureMatch) {
+                const fixtureId = parseInt(fixtureMatch[1]);
+                
+                const fixtureInfo = {
+                    id: fixtureId,
+                    type: args[0] || 'Unknown',
+                    model: args[1] || '',
+                    name: args[2] || `Fixture ${fixtureId}`,
+                    universe: args[3] || 1,
+                    address: args[4] || fixtureId,
+                    active: true
+                };
+                
+                this.broadcastToClients({
+                    type: 'fixture_info',
+                    fixture_id: fixtureId,
+                    fixture_info: fixtureInfo,
+                    timestamp: Date.now()
+                });
+            }
+        }
+        
+        // Handle patch list responses
+        if (address === '/patch/list' || address === '/show/fixtures') {
+            const fixtures = this.parseFixtureList(args);
+            if (fixtures.length > 0) {
+                this.broadcastToClients({
+                    type: 'fixture_list',
+                    fixtures: fixtures,
+                    timestamp: Date.now()
+                });
+            }
+        }
+    }
+
+    parseOnyxFeedback(address, args) {
+        // Parse ONYX-specific OSC feedback
+        const value = args[0];
+        
+        // Handle device space information
+        if (address === '/Mx/configuration/deviceSpace') {
+            console.log(`🎯 ONYX Device Space ID: ${value}`);
+            this.broadcastToClients({
+                type: 'device_space',
+                device_space_id: value,
+                timestamp: Date.now()
+            });
+        }
+        
+        // Handle fixture/channel labels (potential fixture names)
+        if (address.includes('/Mx/label/') && address.includes('/text')) {
+            const match = address.match(/\/Mx\/label\/(\d+)\/text/);
+            if (match && value && value !== '') {
+                const labelId = parseInt(match[1]);
+                
+                console.log(`🏷️  ONYX Label ${labelId}: ${value}`);
+                
+                this.broadcastToClients({
+                    type: 'fixture_detected',
+                    fixture_id: labelId,
+                    fixture_name: value,
+                    detection_method: 'label',
+                    timestamp: Date.now()
+                });
+            }
+        }
+        
+        // Handle playback text (cuelist names) - CORRECTED ADDRESSING
+        if (address.includes('/Mx/button/') && address.includes('/text')) {
+            const match = address.match(/\/Mx\/button\/(\d+)\/text/);
+            if (match && value && value !== '') {
+                const buttonId = parseInt(match[1]);
+                
+                // Determine if this is a playback button based on address range
+                let playbackNum = this.getPlaybackNumberFromButtonAddress(buttonId);
+                if (playbackNum > 0) {
+                    console.log(`🎭 Playback ${playbackNum} name: ${value}`);
+                    this.broadcastToClients({
+                        type: 'playback_name',
+                        playback_number: playbackNum,
+                        name: value,
+                        timestamp: Date.now()
+                    });
+                }
+            }
+        }
+        
+        // Handle fader feedback for playbacks - CORRECTED ADDRESSING
+        if (address.includes('/Mx/fader/')) {
+            const match = address.match(/\/Mx\/fader\/(\d+)/);
+            if (match) {
+                const faderAddress = parseInt(match[1]);
+                const playbackNum = this.getPlaybackNumberFromFaderAddress(faderAddress);
+                
+                if (playbackNum > 0) {
+                    console.log(`🎚️ Playback ${playbackNum} fader: ${value}`);
+                    this.broadcastToClients({
+                        type: 'osc_feedback',
+                        address: `/playback/${playbackNum}/intensity`,
+                        args: [value],
+                        timestamp: Date.now()
+                    });
+                }
+            }
+        }
+        
+        // Handle button LED feedback for playbacks
+        if (address.includes('/Mx/button/') && address.includes('/led')) {
+            const match = address.match(/\/Mx\/button\/(\d+)\/led/);
+            if (match) {
+                const buttonAddress = parseInt(match[1]);
+                const playbackNum = this.getPlaybackNumberFromButtonAddress(buttonAddress);
+                
+                if (playbackNum > 0) {
+                    console.log(`💡 Playback ${playbackNum} LED: ${value}`);
+                    this.broadcastToClients({
+                        type: 'playback_led',
+                        playback_number: playbackNum,
+                        button_address: buttonAddress,
+                        led_state: value,
+                        timestamp: Date.now()
+                    });
+                }
+            }
+        }
+        
+        // Handle programmer/selection information
+        if (address === '/Mx/programmer/channels' || address === '/Mx/selection') {
+            console.log(`🎯 ONYX Selection/Programmer: ${JSON.stringify(args)}`);
+            
+            // Parse selection data to find fixture IDs
+            const selectedFixtures = [];
+            args.forEach(arg => {
+                if (typeof arg === 'number' && arg > 0 && arg <= 512) {
+                    selectedFixtures.push(arg);
+                }
+            });
+            
+            if (selectedFixtures.length > 0) {
+                selectedFixtures.forEach(fixtureId => {
+                    this.broadcastToClients({
+                        type: 'fixture_detected',
+                        fixture_id: fixtureId,
+                        fixture_name: `Fixture ${fixtureId}`,
+                        detection_method: 'selection',
+                        timestamp: Date.now()
+                    });
+                });
+            }
+        }
+
+        // Handle generic button feedback (for testing connection)
+        if (address.includes('/Mx/button/') && !address.includes('/text') && !address.includes('/led')) {
+            const match = address.match(/\/Mx\/button\/(\d+)/);
+            if (match) {
+                console.log(`🔘 ONYX Button ${match[1]}: ${value}`);
+            }
+        }
+    }
+
+    getPlaybackNumberFromButtonAddress(buttonAddress) {
+        // Convert ONYX button address to playback number
+        // Based on ONYX Companion module addressing scheme
+        
+        // Main playback bank (1-10): 4200-4290 series
+        if (buttonAddress >= 4201 && buttonAddress <= 4299) {
+            return Math.floor((buttonAddress - 4201) / 10) + 1;
+        } 
+        // Second playback bank (11-20): 4600-4690 series  
+        else if (buttonAddress >= 4601 && buttonAddress <= 4699) {
+            return Math.floor((buttonAddress - 4601) / 10) + 11;
+        }
+        
+        return 0; // Not a playback button
+    }
+
+    getPlaybackNumberFromFaderAddress(faderAddress) {
+        // Convert ONYX fader address to playback number
+        // Main playback faders (1-10): 4203, 4213, 4223, etc.
+        if (faderAddress >= 4203 && faderAddress <= 4293) {
+            const offset = faderAddress - 4203;
+            if (offset % 10 === 0) {
+                return (offset / 10) + 1;
+            }
+        }
+        // Second bank faders (11-20): 4603, 4613, 4623, etc.
+        else if (faderAddress >= 4603 && faderAddress <= 4693) {
+            const offset = faderAddress - 4603;
+            if (offset % 10 === 0) {
+                return (offset / 10) + 11;
+            }
+        }
+        
+        return 0; // Not a playback fader
+    }
+
+    parseFixtureList(args) {
+        // Parse fixture list from ONYX response
+        // Format may vary depending on ONYX version and OSC implementation
+        const fixtures = [];
+        
+        try {
+            // Example parsing - adjust based on actual ONYX response format
+            for (let i = 0; i < args.length; i += 4) {
+                if (args[i] && !isNaN(args[i])) {
+                    fixtures.push({
+                        id: parseInt(args[i]),
+                        type: args[i + 1] || 'Unknown',
+                        name: args[i + 2] || `Fixture ${args[i]}`,
+                        universe: parseInt(args[i + 3]) || 1,
+                        active: true
+                    });
+                }
+            }
+        } catch (error) {
+            console.error('Error parsing fixture list:', error);
+        }
+        
+        return fixtures;
+    }
+
+    handleSubscription(clientId, message) {
+        // Handle OSC address subscriptions for selective feedback
+        const client = this.clients.get(clientId);
+        if (!client) return;
+
+        client.subscriptions = message.addresses || [];
+        console.log(`📡 Client ${clientId} subscribed to:`, client.subscriptions);
+
+        // Send current status for subscribed addresses
+        if (client.subscriptions.length > 0) {
+            // Request current values from ONYX for subscribed addresses
+            client.subscriptions.forEach(address => {
+                // Send a status request to ONYX (some consoles support this)
+                try {
+                    // For example: /status + address to request current value
+                    // This depends on ONYX OSC implementation
+                    this.sendOSCMessage('/status' + address, []);
+                } catch (error) {
+                    // Ignore errors for status requests
+                }
+            });
+
+            this.sendToClient(clientId, {
+                type: 'subscription_confirmed',
+                addresses: client.subscriptions,
+                message: 'Subscribed to fader feedback'
+            });
+        }
+    }
+
+    sendToClient(clientId, message) {
+        const client = this.clients.get(clientId);
+        if (client && client.ws.readyState === WebSocket.OPEN) {
+            try {
+                client.ws.send(JSON.stringify(message));
+            } catch (error) {
+                console.error(`❌ Failed to send to client ${clientId}:`, error);
+            }
+        }
+    }
+
+    broadcastToClients(message, filter = null) {
+        for (const [clientId, client] of this.clients) {
+            if (client.ws.readyState === WebSocket.OPEN) {
+                if (!filter || filter(client)) {
+                    try {
+                        client.ws.send(JSON.stringify(message));
+                    } catch (error) {
+                        console.error(`❌ Broadcast error to ${clientId}:`, error);
+                    }
+                }
+            }
+        }
+    }
+
+    generateClientId() {
+        return 'client_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
+    }
+
+    delay(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+    }
+
+    stop() {
+        console.log('🛑 Shutting down ONYX OSC Bridge Server...');
+        
+        if (this.wss) {
+            this.wss.close();
+        }
+        
+        if (this.oscServer) {
+            this.oscServer.close();
+        }
+        
+        if (this.oscClient) {
+            this.oscClient.close();
+        }
+        
+        console.log('✅ Server stopped');
+    }
+}
+
+// Configuration
+const config = {
+    websocketPort: process.env.WS_PORT || 6000,
+    httpPort: process.env.HTTP_PORT || 6001,
+    onyxHost: process.env.ONYX_HOST || '127.0.0.1',
+    onyxPort: parseInt(process.env.ONYX_PORT) || 8000,
+    localOSCPort: parseInt(process.env.LOCAL_OSC_PORT) || 8001
+};
+
+// Create and start server
+const bridge = new ONYXOSCBridge(config);
+
+// Graceful shutdown
+process.on('SIGINT', () => {
+    console.log('\n🛑 Received SIGINT, shutting down gracefully...');
+    bridge.stop();
+    process.exit(0);
+});
+
+process.on('SIGTERM', () => {
+    console.log('\n🛑 Received SIGTERM, shutting down gracefully...');
+    bridge.stop();
+    process.exit(0);
+});
+
+// Start the server
+bridge.start().catch(console.error);
+
+module.exports = ONYXOSCBridge;

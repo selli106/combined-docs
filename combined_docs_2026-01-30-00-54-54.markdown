@@ -1,0 +1,1353 @@
+# File: nodejs_osc_bridge.js
+
+const express = require('express');
+const http = require('http');
+const WebSocket = require('ws');
+const osc = require('node-osc');
+const path = require('path');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+
+let oscClient;
+let oscServer;
+
+// Serve the HTML file
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'onyx-remote.html'));
+});
+
+function broadcast(data) {
+    wss.clients.forEach(client => {
+        if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify(data));
+        }
+    });
+}
+
+function logToClients(message) {
+    console.log(message);
+    broadcast({ type: 'log', message });
+}
+
+wss.on('connection', ws => {
+    logToClients('Web client connected.');
+
+    ws.on('message', message => {
+        try {
+            const data = JSON.parse(message);
+            
+            if (data.type === 'config') {
+                if (oscClient) {
+                    logToClients('Reconfiguring OSC client.');
+                }
+                oscClient = new osc.Client(data.ip, data.port);
+                logToClients(`OSC client configured for ${data.ip}:${data.port}`);
+
+                if (!oscServer) {
+                    oscServer = new osc.Server(data.port);
+                    logToClients(`OSC server listening on port ${data.port}`);
+                    
+                    oscServer.on('message', (msg) => {
+                        logToClients(`Received OSC: ${msg}`);
+                        const [address, ...args] = msg;
+                        
+                        if (address.startsWith('/onyx/playback/')) {
+                             const playbackId = address.split('/')[3];
+                             const isActive = args[0] === 1;
+                             broadcast({ type: 'status', playbackId, message: isActive ? 'active' : 'released' });
+                        } else if (address === '/onyx/blackout') {
+                             broadcast({ type: 'blackout', active: args[0] === 1 });
+                        } else if (address === '/onyx/commandLine/text') {
+                            const commandLineText = args[0];
+                            broadcast({ type: 'commandLine', text: commandLineText });
+                        }
+                    });
+                }
+                
+            } else if (data.type === 'osc' && oscClient) {
+                // Sending OSC command with explicit data type
+                logToClients(`Sending OSC: ${data.command} with value ${data.value}`);
+                // Assuming integer or float for OSC values
+                const type = (data.value % 1 === 0) ? 'i' : 'f';
+                oscClient.send(data.command, [{ type: type, value: data.value }]);
+            } else if (data.type === 'commandline' && oscClient) {
+                // Sending command line message as a string
+                logToClients(`Sending Command Line command: ${data.command}`);
+                oscClient.send('/Mx/commandLine/0002/text', [{ type: 's', value: data.command }]);
+            } else if (data.type === 'blackout' && oscClient) {
+                // Toggling blackout with a boolean as an integer (0 or 1)
+                logToClients(`Toggling Blackout: ${data.value}`);
+                const blackoutValue = data.value ? 1 : 0;
+                oscClient.send('/Mx/blackout', [{ type: 'i', value: blackoutValue }]);
+            } else if (data.type === 'osc' && !oscClient) {
+                logToClients('OSC command received, but client is not configured.');
+            }
+
+        } catch (error) {
+            logToClients(`Error processing message: ${error.message}`);
+        }
+    });
+
+    ws.on('close', () => {
+        logToClients('Web client disconnected.');
+    });
+});
+
+let currentPort = process.env.PORT || 3000;
+const MAX_PORT_RETRIES = 10;
+let portRetries = 0;
+
+function startServer() {
+    server.listen(currentPort, () => {
+        console.log(`Server is listening on port ${currentPort}`);
+        console.log(`Open http://localhost:${currentPort} in your browser`);
+    });
+}
+
+server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+        if (portRetries < MAX_PORT_RETRIES) {
+            console.warn(`Port ${currentPort} is already in use. Trying next port...`);
+            currentPort++;
+            portRetries++;
+            server.close(() => {
+                startServer();
+            });
+        } else {
+            console.error('Could not find an available port in the specified range.');
+        }
+    } else {
+        console.error('An error occurred:', e);
+    }
+});
+
+startServer();
+
+
+---
+
+# File: onyx-remote (2).html
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ONYX OSC Web Remote</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Roboto+Mono&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            touch-action: manipulation; /* Prevents double-tap zoom on buttons */
+        }
+        .font-mono {
+            font-family: 'Roboto Mono', monospace;
+        }
+        .btn-active, .btn-go {
+            background-color: #F59E0B !important; /* Amber 500 */
+            color: #111827 !important; /* Gray 900 */
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.5);
+        }
+        .btn-blackout-active {
+             background-color: #DC2626 !important; /* Red 600 */
+             color: white !important;
+             box-shadow: 0 0 15px rgba(220, 38, 38, 0.7);
+        }
+        .page.hidden { display: none; }
+        .tab {
+            transition: all 0.2s ease-in-out;
+        }
+        .tab.active {
+            border-color: #F59E0B;
+            color: #F59E0B;
+            background-color: rgba(245, 158, 11, 0.1);
+        }
+        .fixture-btn.selected {
+            background-color: #F59E0B !important;
+            color: #111827 !important;
+            border-color: #FBBF24;
+        }
+        /* XY Pad */
+        .xy-pad { cursor: crosshair; touch-action: none; }
+        .xy-handle {
+            width: 24px; height: 24px;
+            border: 2px solid white;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+            transform: translate(-50%, -50%);
+        }
+         /* Vertical Faders */
+        input[type=range][orient=vertical] {
+            writing-mode: bt-lr; /* IE */
+            -webkit-appearance: slider-vertical; /* WebKit */
+            width: 8px;
+            height: 120px;
+            padding: 0 5px;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex flex-col items-center min-h-screen p-2 sm:p-4">
+
+    <div class="w-full max-w-6xl mx-auto bg-gray-800 rounded-xl shadow-2xl p-4 sm:p-6 space-y-6">
+        <!-- Header -->
+        <div class="flex flex-wrap justify-between items-center gap-4">
+            <h1 class="text-xl sm:text-2xl font-bold text-white">ONYX OSC Web Remote</h1>
+            <div id="connection-status" class="flex items-center space-x-2 text-sm">
+                <div class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
+                <span class="text-gray-400">Connecting...</span>
+            </div>
+        </div>
+        
+        <!-- Tabs -->
+        <div class="border-b border-gray-700">
+            <nav class="flex space-x-4" aria-label="Tabs">
+                <button class="tab active font-medium text-gray-400 hover:text-amber-400 py-3 px-4 border-b-2 border-transparent" data-page="console">Console</button>
+                <button class="tab font-medium text-gray-400 hover:text-amber-400 py-3 px-4 border-b-2 border-transparent" data-page="fixtures">Fixtures</button>
+            </nav>
+        </div>
+
+        <!-- CONSOLE PAGE -->
+        <div id="console-page" class="page space-y-6">
+            <!-- Configuration -->
+            <div class="bg-gray-700/50 p-4 rounded-lg">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <input type="text" id="onyx-ip" placeholder="ONYX IP Address" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <input type="number" id="onyx-port" placeholder="ONYX Send Port" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <input type="number" id="listen-port" placeholder="Feedback Listen Port" value="8001" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <button id="connect-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-md transition duration-300 col-span-1">Connect</button>
+                </div>
+            </div>
+
+            <!-- Main Controls -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="bg-gray-700/50 p-4 rounded-lg md:col-span-2">
+                    <h2 class="text-lg font-semibold mb-3 text-white">Grand Master</h2>
+                    <div class="flex items-center space-x-4">
+                        <input type="range" id="grand-master" min="0" max="100" value="100" class="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer">
+                        <span id="grand-master-value" class="font-mono text-lg text-white w-16 text-center">100%</span>
+                    </div>
+                </div>
+                <div class="bg-gray-700/50 p-4 rounded-lg grid grid-cols-2 gap-3">
+                     <button id="blackout-btn" class="bg-gray-900 hover:bg-black text-white font-bold h-full rounded-md transition duration-300">Blackout</button>
+                     <div class="grid grid-cols-2 gap-2">
+                        <button class="cuelist-btn" data-action="Go">Go</button>
+                        <button class="cuelist-btn" data-action="Pause">Pause</button>
+                        <button class="cuelist-btn" data-action="Back">Back</button>
+                        <button class="cuelist-btn" data-action="Release">Release</button>
+                     </div>
+                </div>
+            </div>
+
+            <!-- Console Status -->
+            <div class="bg-gray-900/70 p-3 rounded-lg">
+                 <div id="command-line-text" class="font-mono text-center text-amber-400">-- Waiting for Console Data --</div>
+            </div>
+            
+            <!-- Playback Faders -->
+            <div class="bg-gray-700/50 p-4 rounded-lg">
+                <h2 class="text-lg font-semibold mb-3 text-white">Playback Faders</h2>
+                <div id="playback-faders-container" class="flex justify-around items-end gap-4">
+                    <!-- Faders will be generated here -->
+                </div>
+            </div>
+
+            <!-- Playback Buttons -->
+            <div class="bg-gray-700/50 p-4 rounded-lg">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-lg font-semibold text-white">Playback Buttons</h2>
+                    <div class="flex items-center gap-2">
+                        <label for="playback-page" class="text-sm">Page:</label>
+                        <input type="number" id="playback-page" value="1" min="1" class="bg-gray-800 border border-gray-600 rounded-md px-2 py-1 w-20 text-center">
+                    </div>
+                </div>
+                <div id="playback-buttons-container" class="grid grid-cols-5 md:grid-cols-10 gap-3">
+                    <!-- Buttons will be generated here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- FIXTURES PAGE -->
+        <div id="fixtures-page" class="page hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Left Column: Selection -->
+                <div class="space-y-6 lg:col-span-1">
+                    <div class="bg-gray-700/50 p-4 rounded-lg">
+                        <h2 class="text-lg font-semibold mb-3">Groups</h2>
+                         <div class="flex flex-wrap gap-2">
+                            <button class="group-btn active" data-group="all">All</button>
+                            <button class="group-btn" data-group="spot">Spot</button>
+                            <button class="group-btn" data-group="wash">Wash</button>
+                            <button class="group-btn" data-group="beam">Beam</button>
+                             <button class="group-btn" data-group="led">LED</button>
+                         </div>
+                    </div>
+                    <div class="bg-gray-700/50 p-4 rounded-lg">
+                        <h2 class="text-lg font-semibold mb-3">Fixtures</h2>
+                        <div id="fixture-grid" class="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-4 gap-2">
+                            <!-- Fixture buttons go here -->
+                        </div>
+                    </div>
+                     <div class="bg-gray-700/50 p-4 rounded-lg">
+                        <h2 class="text-lg font-semibold mb-3">Quick Actions</h2>
+                        <div class="grid grid-cols-2 gap-3">
+                            <button id="fixture-home-btn" class="action-btn">Home</button>
+                            <button id="fixture-locate-btn" class="action-btn">Locate</button>
+                            <button id="fixture-clear-btn" class="action-btn bg-red-600 hover:bg-red-700">Clear</button>
+                            <button id="fixture-record-btn" class="action-btn bg-blue-600 hover:bg-blue-700">Record</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Attributes -->
+                <div class="space-y-6 lg:col-span-2">
+                     <div class="bg-gray-700/50 p-4 rounded-lg">
+                         <h2 class="text-lg font-semibold">Intensity & Color</h2>
+                         <div class="flex flex-col md:flex-row gap-6 mt-3">
+                             <div class="flex-1 space-y-2">
+                                 <label for="intensity-fader">Intensity</label>
+                                 <div class="flex items-center gap-3">
+                                     <input type="range" id="intensity-fader" min="0" max="100" value="100" class="w-full">
+                                     <span id="intensity-value" class="font-mono w-12 text-center">100%</span>
+                                 </div>
+                             </div>
+                             <div class="flex-1 space-y-2">
+                                  <label>Color</label>
+                                  <input type="color" id="color-picker" class="w-full h-10 p-1 bg-gray-800 border border-gray-600 rounded-md cursor-pointer">
+                             </div>
+                         </div>
+                    </div>
+                     <div class="bg-gray-700/50 p-4 rounded-lg">
+                        <h2 class="text-lg font-semibold">Position (Pan/Tilt)</h2>
+                        <div class="flex justify-center items-center mt-3">
+                            <div id="pan-tilt-pad" class="relative w-64 h-64 bg-gray-900/50 rounded-full border-2 border-gray-600">
+                                <div id="pan-tilt-handle" class="absolute xy-handle bg-amber-500 rounded-full" style="left: 50%; top: 50%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Activity Log (Common to both pages) -->
+        <div class="bg-gray-900/70 p-4 rounded-lg mt-6">
+            <h2 class="text-sm font-semibold mb-2 text-gray-400">Activity Log</h2>
+            <div id="activity-log" class="h-24 bg-gray-900 rounded-md p-2 overflow-y-auto text-xs font-mono"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- Global State ---
+            let ws;
+            let currentPage = 'console';
+            let currentPlaybackPage = 1;
+            let selectedFixtures = new Set();
+            // --- Element Cache ---
+            const elements = {
+                // ... (cache all frequently used elements)
+                connectBtn: document.getElementById('connect-btn'),
+                statusIndicator: document.querySelector('#connection-status div'),
+                statusText: document.querySelector('#connection-status span'),
+                activityLog: document.getElementById('activity-log'),
+                // Console Page
+                playbackPageInput: document.getElementById('playback-page'),
+                playbackButtonsContainer: document.getElementById('playback-buttons-container'),
+                playbackFadersContainer: document.getElementById('playback-faders-container'),
+                commandLineText: document.getElementById('command-line-text'),
+                grandMaster: document.getElementById('grand-master'),
+                grandMasterValue: document.getElementById('grand-master-value'),
+                blackoutBtn: document.getElementById('blackout-btn'),
+                // Fixture Page
+                fixtureGrid: document.getElementById('fixture-grid'),
+                intensityFader: document.getElementById('intensity-fader'),
+                intensityValue: document.getElementById('intensity-value'),
+                colorPicker: document.getElementById('color-picker'),
+                panTiltPad: document.getElementById('pan-tilt-pad'),
+                panTiltHandle: document.getElementById('pan-tilt-handle'),
+            };
+
+            // --- WebSocket Logic ---
+            function initWebSocket() {
+                const hostname = 'localhost';
+                const port = 3000;
+                const wsUrl = `ws://${hostname}:${port}`;
+                ws = new WebSocket(wsUrl);
+
+                ws.onopen = () => {
+                    elements.statusIndicator.classList.replace('bg-red-500', 'bg-green-500');
+                    elements.statusText.textContent = 'Connected to Bridge';
+                    logMessage('Connected to WebSocket bridge.');
+                    if(document.getElementById('onyx-ip').value) elements.connectBtn.click();
+                };
+
+                ws.onclose = () => {
+                    elements.statusIndicator.classList.replace('bg-green-500', 'bg-red-500');
+                    elements.statusText.textContent = 'Disconnected';
+                    logMessage('Disconnected. Reconnecting...', 'error');
+                    setTimeout(initWebSocket, 3000);
+                };
+                
+                ws.onerror = (error) => {
+                    logMessage('WebSocket error. See console.', 'error');
+                    console.error('WebSocket Error:', error);
+                    ws.close();
+                };
+
+                ws.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    switch(data.type) {
+                        case 'log':
+                            logMessage(`[Bridge] ${data.message}`, data.level);
+                            break;
+                        case 'commandLineUpdate':
+                            elements.commandLineText.textContent = data.text;
+                            break;
+                        case 'grandMasterUpdate':
+                            const gmValue = Math.round(data.value * 100);
+                            elements.grandMaster.value = gmValue;
+                            elements.grandMasterValue.textContent = `${gmValue}%`;
+                            break;
+                        case 'blackoutUpdate':
+                            elements.blackoutBtn.classList.toggle('btn-blackout-active', data.active);
+                            break;
+                        case 'playbackStateUpdate': {
+                            const btn = document.querySelector(`.playback-btn[data-playback-id='${data.playbackIndex}']`);
+                            if(btn) btn.classList.toggle('btn-go', data.isActive);
+                            break;
+                        }
+                        case 'playbackNameUpdate': {
+                            const nameEl = document.querySelector(`.playback-btn[data-playback-id='${data.playbackIndex}'] .playback-name`);
+                            if(nameEl) nameEl.textContent = data.name;
+                            break;
+                        }
+                        case 'playbackFaderUpdate': {
+                            const faderEl = document.getElementById(`playback-fader-${data.playbackIndex}`);
+                            const valueEl = document.getElementById(`playback-fader-value-${data.playbackIndex}`);
+                            if(faderEl && valueEl) {
+                                faderEl.value = data.value;
+                                valueEl.textContent = `${data.value}%`;
+                            }
+                            break;
+                        }
+                    }
+                };
+            }
+
+            // --- OSC Communication ---
+            function sendCommand(command, value) {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'osc', command, value }));
+                }
+            }
+             function sendCommandString(command, stringValue) {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'oscString', command, value: stringValue }));
+                }
+            }
+
+            // --- UI Generation & Logic ---
+            function switchPage(pageName) {
+                currentPage = pageName;
+                document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
+                document.getElementById(`${pageName}-page`).classList.remove('hidden');
+                document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+                document.querySelector(`.tab[data-page='${pageName}']`).classList.add('active');
+            }
+
+            function generatePlaybackControls() {
+                elements.playbackButtonsContainer.innerHTML = '';
+                elements.playbackFadersContainer.innerHTML = '';
+                for (let i = 1; i <= 10; i++) {
+                    const playbackIndex = i;
+                    // Button
+                    const button = document.createElement('button');
+                    button.dataset.playbackId = playbackIndex;
+                    button.className = 'playback-btn flex flex-col items-center justify-center bg-gray-600 hover:bg-gray-500 text-white font-bold py-2 px-1 rounded-md transition duration-300 aspect-square';
+                    button.innerHTML = `<span class="text-xl">${playbackIndex}</span><span class="playback-name text-xs text-gray-300 truncate w-full px-1">---</span>`;
+                    button.addEventListener('click', () => {
+                        const oscPath = `/Mx/playback/page${currentPlaybackPage}/${playbackIndex-1}/Go`;
+                        sendCommand(oscPath, 1);
+                    });
+                    elements.playbackButtonsContainer.appendChild(button);
+                    // Fader
+                    const faderWrapper = document.createElement('div');
+                    faderWrapper.className = 'flex flex-col items-center gap-2';
+                    faderWrapper.innerHTML = `
+                        <input type="range" orient="vertical" id="playback-fader-${playbackIndex}" min="0" max="100" value="0" class="h-32">
+                        <span id="playback-fader-value-${playbackIndex}" class="font-mono text-sm">0%</span>
+                        <span class="font-bold text-lg">${playbackIndex}</span>`;
+                    elements.playbackFadersContainer.appendChild(faderWrapper);
+                    
+                    const faderEl = document.getElementById(`playback-fader-${playbackIndex}`);
+                    faderEl.addEventListener('input', () => {
+                        const level = parseInt(faderEl.value, 10);
+                        document.getElementById(`playback-fader-value-${playbackIndex}`).textContent = `${level}%`;
+                        const oscPath = getOnyxPlaybackFaderAddress(playbackIndex);
+                        sendCommand(oscPath, Math.round(level / 100 * 255));
+                    });
+                }
+            }
+            
+            function getOnyxPlaybackFaderAddress(playbackNum) {
+                 const base = 4200 + ((currentPlaybackPage - 1) * 100) + ((playbackNum - 1) * 10);
+                 // This is a simplified mapping. Real ONYX addresses can vary more.
+                 // The companion module logic suggests a more complex mapping based on banks.
+                 // For now, we'll assume a linear mapping per page.
+                 // The +3 is for the fader control itself.
+                 return `/Mx/fader/${base + 3}`;
+            }
+
+            // --- Fixture Control Logic ---
+            function generateFixtureGrid() {
+                 elements.fixtureGrid.innerHTML = '';
+                 for(let i=1; i<=16; i++){
+                     const button = document.createElement('button');
+                     button.className = 'fixture-btn aspect-square flex items-center justify-center rounded-md bg-gray-600 hover:bg-gray-500';
+                     button.textContent = i;
+                     button.dataset.fixtureId = i;
+                     button.addEventListener('click', () => {
+                         const id = parseInt(button.dataset.fixtureId);
+                         button.classList.toggle('selected');
+                         if(selectedFixtures.has(id)) {
+                             selectedFixtures.delete(id);
+                         } else {
+                             selectedFixtures.add(id);
+                         }
+                     });
+                     elements.fixtureGrid.appendChild(button);
+                 }
+            }
+            
+            function sendFixtureCommand(attribute, value) {
+                if(selectedFixtures.size === 0) return;
+                const fixtureList = Array.from(selectedFixtures).join('+'); // ONYX uses + for multiple fixtures
+                const command = `FIXTURE ${fixtureList} ${attribute.toUpperCase()} ${value}`;
+                sendCommandString('/Mx/cmd', command);
+            }
+            
+            // --- Event Listeners ---
+            function setupEventListeners() {
+                document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => switchPage(t.dataset.page)));
+                elements.connectBtn.addEventListener('click', () => {
+                    const ip = document.getElementById('onyx-ip').value;
+                    const port = parseInt(document.getElementById('onyx-port').value, 10);
+                    const listenPort = parseInt(document.getElementById('listen-port').value, 10);
+                    if (ip && port && listenPort) {
+                        ws.send(JSON.stringify({ type: 'config', ip, port, listenPort }));
+                        logMessage(`Config sent for ONYX@${ip}:${port}, listening on ${listenPort}`);
+                    }
+                });
+                elements.playbackPageInput.addEventListener('change', () => {
+                    currentPlaybackPage = parseInt(elements.playbackPageInput.value) || 1;
+                    logMessage(`Switched to Playback Page ${currentPlaybackPage}`);
+                    // Optionally, regenerate controls or just update paths used in clicks
+                });
+                elements.grandMaster.addEventListener('input', () => {
+                    const level = parseInt(elements.grandMaster.value, 10);
+                    elements.grandMasterValue.textContent = `${level}%`;
+                    sendCommand('/Mx/fader/255', Math.round(level / 100 * 255));
+                });
+                elements.blackoutBtn.addEventListener('click', () => {
+                    sendCommand('/Mx/button/5505', 1);
+                    setTimeout(() => sendCommand('/Mx/button/5505', 0), 100);
+                });
+                const cuelistActionMap = {'Go': '5513', 'Pause': '5512', 'Back': '5512', 'Release': '5503'};
+                document.querySelectorAll('.cuelist-btn').forEach(button => {
+                    button.addEventListener('click', () => {
+                        const action = button.dataset.action;
+                        const buttonId = cuelistActionMap[action];
+                        if (buttonId) {
+                            sendCommand(`/Mx/button/${buttonId}`, 1);
+                            setTimeout(() => sendCommand(`/Mx/button/${buttonId}`, 0), 100);
+                        }
+                    });
+                });
+                 // Fixture Listeners
+                elements.intensityFader.addEventListener('input', () => {
+                    const val = elements.intensityFader.value;
+                    elements.intensityValue.textContent = `${val}%`;
+                    sendFixtureCommand('INTENSITY', val);
+                });
+                elements.colorPicker.addEventListener('input', () => {
+                    const hex = elements.colorPicker.value;
+                    const r = parseInt(hex.slice(1, 3), 16);
+                    const g = parseInt(hex.slice(3, 5), 16);
+                    const b = parseInt(hex.slice(5, 7), 16);
+                    sendFixtureCommand('COLOR RGB', `${Math.round(r/255*100)},${Math.round(g/255*100)},${Math.round(b/255*100)}`);
+                });
+                // Pan/Tilt
+                let isDragging = false;
+                elements.panTiltPad.addEventListener('mousedown', (e) => { isDragging = true; updatePanTilt(e); });
+                document.addEventListener('mousemove', (e) => { if(isDragging) updatePanTilt(e); });
+                document.addEventListener('mouseup', () => isDragging = false);
+                function updatePanTilt(e) {
+                    const rect = elements.panTiltPad.getBoundingClientRect();
+                    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+                    elements.panTiltHandle.style.left = `${x*100}%`;
+                    elements.panTiltHandle.style.top = `${y*100}%`;
+                    sendFixtureCommand('PAN', Math.round(x * 100));
+                    sendFixtureCommand('TILT', Math.round((1-y) * 100)); // Invert tilt
+                }
+                 document.getElementById('fixture-home-btn').addEventListener('click', () => sendFixtureCommand('@', 'HOME'));
+                 document.getElementById('fixture-locate-btn').addEventListener('click', () => sendFixtureCommand('@', 'LOCATE'));
+                 document.getElementById('fixture-clear-btn').addEventListener('click', () => sendCommandString('/Mx/cmd', 'CLEAR'));
+                 document.getElementById('fixture-record-btn').addEventListener('click', () => {
+                     const target = prompt("Record Target (e.g., 'CUE 1' or 'PRESET 2 INTENSITY'):");
+                     if(target) sendCommandString('/Mx/cmd', `RECORD ${target}`);
+                 });
+            }
+
+            function logMessage(message, type = 'info') {
+                const color = type === 'error' ? 'text-red-400' : 'text-gray-400';
+                elements.activityLog.innerHTML += `<div class="${color}">> ${message}</div>`;
+                elements.activityLog.scrollTop = elements.activityLog.scrollHeight;
+            }
+
+            // --- Initialisation ---
+            initWebSocket();
+            generatePlaybackControls();
+            generateFixtureGrid();
+            setupEventListeners();
+        });
+    </script>
+</body>
+</html>
+
+
+
+---
+
+# File: nodejs_osc_bridge (2).js
+
+const express = require('express');
+const http = require('http');
+const WebSocket = require('ws');
+const osc = require('node-osc');
+const path = require('path');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+
+let oscClient;
+let oscServer;
+
+app.get('/', (req, res) => {
+    const filePath = path.join(__dirname, 'onyx-remote.html');
+    res.sendFile(filePath, (err) => {
+        if (err) {
+            console.error("Error sending file:", err);
+            if (!res.headersSent) {
+               res.status(500).send("Server error");
+            }
+        }
+    });
+});
+
+function broadcast(data) {
+    wss.clients.forEach(client => {
+        if (client.readyState === WebSocket.OPEN) {
+            client.send(JSON.stringify(data));
+        }
+    });
+}
+
+function logToClients(message, level = 'info') {
+    console.log(message);
+    broadcast({ type: 'log', message, level });
+}
+
+function getPlaybackInfoFromAddress(address) {
+    let match;
+
+    // Match fader levels: /Mx/fader/4203 -> PB 1
+    match = address.match(/^\/Mx\/fader\/(4[26]\d{2})$/);
+    if (match) {
+        const addr = parseInt(match[1]);
+        const base = (addr < 4600) ? 4200 : 4600;
+        const offset = (addr < 4600) ? 1 : 11;
+        if ((addr - base) % 10 === 3) { // Check it's a fader address
+            const playbackIndex = Math.floor((addr - base) / 10) + offset;
+            return { type: 'fader', playbackIndex };
+        }
+    }
+
+    // Match button text/names: /Mx/button/4204/text -> PB 1
+    match = address.match(/^\/Mx\/button\/(4[26]\d{2})\/text$/);
+     if (match) {
+        const addr = parseInt(match[1]);
+        const base = (addr < 4600) ? 4200 : 4600;
+        const offset = (addr < 4600) ? 1 : 11;
+        if ((addr - base) % 10 === 4) { // Check it's a name text address
+            const playbackIndex = Math.floor((addr - base) / 10) + offset;
+            return { type: 'name', playbackIndex };
+        }
+    }
+    
+    // Match playback state LEDs: /Mx/button/4201/led -> PB 1 Go
+    match = address.match(/^\/Mx\/button\/(4[26]\d{2})\/led$/);
+    if(match) {
+        const addr = parseInt(match[1]);
+        const base = (addr < 4600) ? 4200 : 4600;
+        const offset = (addr < 4600) ? 1 : 11;
+        const buttonType = (addr - base) % 10;
+        if (buttonType === 1 || buttonType === 2) { // Go buttons
+            const playbackIndex = Math.floor((addr - base) / 10) + offset;
+            return { type: 'state', playbackIndex };
+        }
+    }
+
+    return null;
+}
+
+
+wss.on('connection', ws => {
+    logToClients('Web client connected.');
+
+    ws.on('message', message => {
+        try {
+            const data = JSON.parse(message);
+            
+            if (data.type === 'config') {
+                oscClient = new osc.Client(data.ip, data.port);
+                logToClients(`OSC client configured for ${data.ip}:${data.port}`);
+
+                if (oscServer) oscServer.close();
+                
+                const listenPort = data.listenPort || 8001; 
+                oscServer = new osc.Server(listenPort, '0.0.0.0', () => {
+                    logToClients(`OSC server listening for feedback on port ${listenPort}`);
+                });
+
+                oscServer.on('message', (msg) => {
+                    console.log(`Received OSC: ${msg}`);
+                    const [address, ...args] = msg;
+
+                    // --- Master Controls Feedback ---
+                    if (address === '/Mx/commandLine/0001/text') {
+                        broadcast({ type: 'commandLineUpdate', text: args[0] });
+                    }
+                    if (address === '/Mx/fader/255') {
+                        broadcast({ type: 'grandMasterUpdate', value: args[0] / 255.0 });
+                    }
+                    if (address === '/Mx/button/5505/led') {
+                        broadcast({ type: 'blackoutUpdate', active: args[0] === 1 });
+                    }
+
+                    // --- Playback Feedback ---
+                    const playbackInfo = getPlaybackInfoFromAddress(address);
+                    if (playbackInfo) {
+                        switch (playbackInfo.type) {
+                            case 'fader':
+                                broadcast({
+                                    type: 'playbackFaderUpdate',
+                                    playbackIndex: playbackInfo.playbackIndex,
+                                    value: Math.round(args[0] / 255 * 100)
+                                });
+                                break;
+                            case 'name':
+                                broadcast({
+                                    type: 'playbackNameUpdate',
+                                    playbackIndex: playbackInfo.playbackIndex,
+                                    name: args[0]
+                                });
+                                break;
+                            case 'state':
+                                broadcast({
+                                    type: 'playbackStateUpdate',
+                                    playbackIndex: playbackInfo.playbackIndex,
+                                    isActive: args[0] === 1
+                                });
+                                break;
+                        }
+                    }
+                });
+                
+            } else if (data.type === 'osc' && oscClient) {
+                oscClient.send(data.command, data.value);
+            } else if (data.type === 'oscString' && oscClient) {
+                // For sending command line strings
+                oscClient.send(data.command, { type: 's', value: data.value });
+            }
+
+        } catch (error) {
+            logToClients(`Error processing message: ${error.message}`, 'error');
+        }
+    });
+
+    ws.on('close', () => logToClients('Web client disconnected.'));
+});
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+    console.log(`Server is listening on http://localhost:${PORT}`);
+});
+
+
+
+---
+
+# File: Node.js Configuration.json
+
+{
+  "name": "onyx-osc-web-remote",
+  "version": "1.0.0",
+  "description": "A web-based OSC remote for Obsidian ONYX.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [
+    "onyx",
+    "obsidian",
+    "osc",
+    "lighting"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-osc": "^6.0.0",
+    "ws": "^8.12.0"
+  }
+}
+
+
+---
+
+# File: onyx-remote 2.html
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ONYX OSC Web Remote</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Roboto+Mono&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .font-mono {
+            font-family: 'Roboto Mono', monospace;
+        }
+        .btn-active, .btn-go {
+            background-color: #F59E0B !important; /* Amber 500 */
+            color: #111827 !important; /* Gray 900 */
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.5);
+        }
+        .btn-blackout-active {
+             background-color: #DC2626 !important; /* Red 600 */
+             color: white !important;
+             box-shadow: 0 0 15px rgba(220, 38, 38, 0.7);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #f59e0b;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+        input[type=range]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: #f59e0b;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex flex-col items-center justify-center min-h-screen p-2 sm:p-4">
+
+    <div class="w-full max-w-5xl mx-auto bg-gray-800 rounded-xl shadow-2xl p-4 sm:p-6 space-y-6">
+        <!-- Header -->
+        <div class="flex flex-wrap justify-between items-center gap-4">
+            <h1 class="text-xl sm:text-2xl font-bold text-white">ONYX OSC Web Remote</h1>
+            <div id="connection-status" class="flex items-center space-x-2 text-sm">
+                <div class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
+                <span class="text-gray-400">Connecting...</span>
+            </div>
+        </div>
+
+        <!-- Configuration -->
+        <div class="bg-gray-700/50 p-4 rounded-lg">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <input type="text" id="onyx-ip" placeholder="ONYX IP Address" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <input type="number" id="onyx-port" placeholder="ONYX Send Port" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <input type="number" id="listen-port" placeholder="Feedback Listen Port" value="8001" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <button id="connect-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-md transition duration-300 col-span-1">Connect</button>
+            </div>
+        </div>
+
+        <!-- Main Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Grand Master -->
+            <div class="bg-gray-700/50 p-4 rounded-lg md:col-span-2">
+                <h2 class="text-lg font-semibold mb-3 text-white">Grand Master</h2>
+                <div class="flex items-center space-x-4">
+                    <input type="range" id="grand-master" min="0" max="100" value="100" class="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer">
+                    <span id="grand-master-value" class="font-mono text-lg text-white w-16 text-center">100%</span>
+                </div>
+            </div>
+            <!-- Blackout & Cuelist -->
+            <div class="bg-gray-700/50 p-4 rounded-lg grid grid-cols-2 gap-3">
+                 <button id="blackout-btn" class="bg-gray-900 hover:bg-black text-white font-bold h-full rounded-md transition duration-300">Blackout</button>
+                 <div class="grid grid-cols-2 gap-2">
+                    <button class="cuelist-btn bg-green-600 hover:bg-green-700" data-action="Go">Go</button>
+                    <button class="cuelist-btn bg-yellow-600 hover:bg-yellow-700" data-action="Pause">Pause</button>
+                    <button class="cuelist-btn bg-blue-600 hover:bg-blue-700" data-action="Back">Back</button>
+                    <button class="cuelist-btn bg-red-600 hover:bg-red-700" data-action="Release">Release</button>
+                 </div>
+            </div>
+        </div>
+
+        <!-- Console Status -->
+        <div class="bg-gray-900/70 p-3 rounded-lg">
+             <div id="command-line-text" class="font-mono text-center text-amber-400">-- Waiting for Console Data --</div>
+        </div>
+
+        <!-- Playback Buttons -->
+        <div class="bg-gray-700/50 p-4 rounded-lg">
+            <h2 class="text-lg font-semibold mb-3 text-white">Playback Buttons</h2>
+            <div id="playback-buttons-container" class="grid grid-cols-5 md:grid-cols-10 gap-3">
+                <!-- Playback buttons will be generated here -->
+            </div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="bg-gray-900/70 p-4 rounded-lg">
+            <h2 class="text-sm font-semibold mb-2 text-gray-400">Activity Log</h2>
+            <div id="activity-log" class="h-24 bg-gray-900 rounded-md p-2 overflow-y-auto text-xs font-mono"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            let ws;
+            const statusIndicator = document.querySelector('#connection-status div');
+            const statusText = document.querySelector('#connection-status span');
+            const connectBtn = document.getElementById('connect-btn');
+            const onyxIpInput = document.getElementById('onyx-ip');
+            const onyxPortInput = document.getElementById('onyx-port');
+            const listenPortInput = document.getElementById('listen-port');
+            const grandMaster = document.getElementById('grand-master');
+            const grandMasterValue = document.getElementById('grand-master-value');
+            const blackoutBtn = document.getElementById('blackout-btn');
+            const activityLog = document.getElementById('activity-log');
+            const playbackButtonsContainer = document.getElementById('playback-buttons-container');
+            const commandLineText = document.getElementById('command-line-text');
+            
+            function initWebSocket() {
+                // Always connect to the local server bridge on localhost:3000
+                const hostname = 'localhost';
+                const port = 3000;
+                const wsUrl = `ws://${hostname}:${port}`;
+                ws = new WebSocket(wsUrl);
+
+                ws.onopen = () => {
+                    statusIndicator.classList.remove('bg-red-500', 'animate-pulse');
+                    statusIndicator.classList.add('bg-green-500');
+                    statusText.textContent = 'Connected to Bridge';
+                    logMessage('Connected to WebSocket bridge.');
+                    // Auto-send config if values exist
+                    if(onyxIpInput.value && onyxPortInput.value) {
+                        connectBtn.click();
+                    }
+                };
+
+                ws.onclose = () => {
+                    statusIndicator.classList.remove('bg-green-500');
+                    statusIndicator.classList.add('bg-red-500', 'animate-pulse');
+                    statusText.textContent = 'Disconnected';
+                    logMessage('Disconnected. Will try to reconnect...', 'error');
+                    setTimeout(initWebSocket, 3000); // Attempt to reconnect after 3 seconds
+                };
+
+                ws.onerror = (error) => {
+                    logMessage('WebSocket error. See console for details.', 'error');
+                    console.error('WebSocket Error:', error);
+                    ws.close();
+                };
+
+                ws.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    switch(data.type) {
+                        case 'log':
+                            logMessage(`[Bridge] ${data.message}`, data.level);
+                            break;
+                        case 'playbackState':
+                            const pbButton = document.querySelector(`[data-playback-id='${data.buttonIndex}']`);
+                            if (pbButton) {
+                                pbButton.classList.toggle('btn-go', data.state === "Go");
+                            }
+                            break;
+                        case 'commandLineUpdate':
+                            commandLineText.textContent = data.text;
+                            break;
+                        case 'grandMasterUpdate':
+                            const gmValue = Math.round(data.value * 100);
+                            grandMaster.value = gmValue;
+                            grandMasterValue.textContent = `${gmValue}%`;
+                            break;
+                        case 'blackoutUpdate':
+                            blackoutBtn.classList.toggle('btn-blackout-active', data.active);
+                            break;
+                    }
+                };
+            }
+
+            function logMessage(message, type = 'info') {
+                const logEntry = document.createElement('div');
+                const color = type === 'error' ? 'text-red-400' : 'text-gray-400';
+                logEntry.className = color;
+                logEntry.textContent = `> ${message}`;
+                activityLog.appendChild(logEntry);
+                activityLog.scrollTop = activityLog.scrollHeight;
+            }
+
+            function sendCommand(command, value) {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'osc', command, value }));
+                } else {
+                    logMessage('Cannot send command: Not connected.', 'error');
+                }
+            }
+
+            connectBtn.addEventListener('click', () => {
+                const ip = onyxIpInput.value;
+                const port = parseInt(onyxPortInput.value, 10);
+                const listenPort = parseInt(listenPortInput.value, 10);
+                if (ip && port && listenPort) {
+                    ws.send(JSON.stringify({ type: 'config', ip, port, listenPort }));
+                    logMessage(`Config sent for ONYX at ${ip}:${port}, listening on ${listenPort}`);
+                } else {
+                    logMessage('Please enter a valid IP and Ports.', 'error');
+                }
+            });
+
+            grandMaster.addEventListener('input', () => {
+                const level = parseInt(grandMaster.value, 10);
+                grandMasterValue.textContent = `${level}%`;
+                // Onyx Grand Master is on /Mx/fader/255 and expects a value from 0-255
+                sendCommand('/Mx/fader/255', Math.round(level / 100 * 255));
+            });
+
+            blackoutBtn.addEventListener('click', () => {
+                 // Onyx Blackout is /Mx/button/5505 and is a momentary press
+                sendCommand('/Mx/button/5505', 1); 
+                setTimeout(() => sendCommand('/Mx/button/5505', 0), 100);
+            });
+
+            // Generate Playback Buttons (assuming Page 1, Buttons 1-10)
+            for (let i = 1; i <= 10; i++) {
+                const button = document.createElement('button');
+                button.textContent = i;
+                button.dataset.playbackId = i;
+                button.className = 'playback-btn bg-gray-600 hover:bg-gray-500 text-white font-bold py-3 px-2 rounded-md transition duration-300';
+                button.addEventListener('click', () => {
+                    const oscPath = `/Mx/playback/page1/${i-1}/Go`;
+                    sendCommand(oscPath, 1); // Send Go command (momentary)
+                });
+                playbackButtonsContainer.appendChild(button);
+            }
+
+            // Cuelist Controls (for the currently selected cuelist)
+            const cuelistActionMap = {
+                'Go': '/Mx/button/5513',
+                'Pause': '/Mx/button/5512', // This is also "Back"
+                'Back': '/Mx/button/5512',
+                'Release': '/Mx/button/5503'
+            };
+
+            document.querySelectorAll('.cuelist-btn').forEach(button => {
+                button.addEventListener('click', () => {
+                    const action = button.dataset.action;
+                    const oscPath = cuelistActionMap[action];
+                    if (oscPath) {
+                        // Send momentary press
+                        sendCommand(oscPath, 1);
+                        setTimeout(() => sendCommand(oscPath, 0), 100);
+                        logMessage(`Sent Cuelist "${action}" command`);
+                    } else {
+                        logMessage(`Unknown Cuelist action: ${action}`, 'error');
+                    }
+                });
+            });
+
+            // Initial WebSocket connection
+            initWebSocket();
+        });
+    </script>
+</body>
+</html>
+
+
+
+---
+
+# File: onyx-remote.html
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ONYX OSC Web Remote</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Roboto+Mono&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .font-mono {
+            font-family: 'Roboto Mono', monospace;
+        }
+        .btn-active, .btn-go {
+            background-color: #F59E0B !important; /* Amber 500 */
+            color: #111827 !important; /* Gray 900 */
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.5);
+        }
+        .btn-blackout-active {
+             background-color: #DC2626 !important; /* Red 600 */
+             color: white !important;
+             box-shadow: 0 0 15px rgba(220, 38, 38, 0.7);
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            background: #f59e0b;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+        input[type=range]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            background: #f59e0b;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-200 flex flex-col items-center justify-center min-h-screen p-2 sm:p-4">
+
+    <div class="w-full max-w-5xl mx-auto bg-gray-800 rounded-xl shadow-2xl p-4 sm:p-6 space-y-6">
+        <!-- Header -->
+        <div class="flex flex-wrap justify-between items-center gap-4">
+            <h1 class="text-xl sm:text-2xl font-bold text-white">ONYX OSC Web Remote</h1>
+            <div id="connection-status" class="flex items-center space-x-2 text-sm">
+                <div class="w-3 h-3 rounded-full bg-red-500 animate-pulse"></div>
+                <span class="text-gray-400">Connecting...</span>
+            </div>
+        </div>
+
+        <!-- Configuration -->
+        <div class="bg-gray-700/50 p-4 rounded-lg">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <input type="text" id="onyx-ip" placeholder="ONYX IP Address" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <input type="number" id="onyx-port" placeholder="ONYX Send Port" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <input type="number" id="listen-port" placeholder="Feedback Listen Port" value="8001" class="bg-gray-800 border border-gray-600 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <button id="connect-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded-md transition duration-300 col-span-1">Connect</button>
+            </div>
+        </div>
+
+        <!-- Main Controls -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Grand Master -->
+            <div class="bg-gray-700/50 p-4 rounded-lg md:col-span-2">
+                <h2 class="text-lg font-semibold mb-3 text-white">Grand Master</h2>
+                <div class="flex items-center space-x-4">
+                    <input type="range" id="grand-master" min="0" max="100" value="100" class="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer">
+                    <span id="grand-master-value" class="font-mono text-lg text-white w-16 text-center">100%</span>
+                </div>
+            </div>
+            <!-- Blackout & Cuelist -->
+            <div class="bg-gray-700/50 p-4 rounded-lg grid grid-cols-2 gap-3">
+                 <button id="blackout-btn" class="bg-gray-900 hover:bg-black text-white font-bold h-full rounded-md transition duration-300">Blackout</button>
+                 <div class="grid grid-cols-2 gap-2">
+                    <button class="cuelist-btn bg-green-600 hover:bg-green-700" data-action="Go">Go</button>
+                    <button class="cuelist-btn bg-yellow-600 hover:bg-yellow-700" data-action="Pause">Pause</button>
+                    <button class="cuelist-btn bg-blue-600 hover:bg-blue-700" data-action="Back">Back</button>
+                    <button class="cuelist-btn bg-red-600 hover:bg-red-700" data-action="Release">Release</button>
+                 </div>
+            </div>
+        </div>
+
+        <!-- Console Status -->
+        <div class="bg-gray-900/70 p-3 rounded-lg">
+             <div id="command-line-text" class="font-mono text-center text-amber-400">-- Waiting for Console Data --</div>
+        </div>
+
+        <!-- Playback Buttons -->
+        <div class="bg-gray-700/50 p-4 rounded-lg">
+            <h2 class="text-lg font-semibold mb-3 text-white">Playback Buttons</h2>
+            <div id="playback-buttons-container" class="grid grid-cols-5 md:grid-cols-10 gap-3">
+                <!-- Playback buttons will be generated here -->
+            </div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="bg-gray-900/70 p-4 rounded-lg">
+            <h2 class="text-sm font-semibold mb-2 text-gray-400">Activity Log</h2>
+            <div id="activity-log" class="h-24 bg-gray-900 rounded-md p-2 overflow-y-auto text-xs font-mono"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            let ws;
+            const statusIndicator = document.querySelector('#connection-status div');
+            const statusText = document.querySelector('#connection-status span');
+            const connectBtn = document.getElementById('connect-btn');
+            const onyxIpInput = document.getElementById('onyx-ip');
+            const onyxPortInput = document.getElementById('onyx-port');
+            const listenPortInput = document.getElementById('listen-port');
+            const grandMaster = document.getElementById('grand-master');
+            const grandMasterValue = document.getElementById('grand-master-value');
+            const blackoutBtn = document.getElementById('blackout-btn');
+            const activityLog = document.getElementById('activity-log');
+            const playbackButtonsContainer = document.getElementById('playback-buttons-container');
+            const commandLineText = document.getElementById('command-line-text');
+            
+            function initWebSocket() {
+                // Use the hostname of the current page to connect, making it work remotely
+                const wsUrl = `ws://${window.location.hostname}:${window.location.port || 3000}`;
+                ws = new WebSocket(wsUrl);
+
+                ws.onopen = () => {
+                    statusIndicator.classList.remove('bg-red-500', 'animate-pulse');
+                    statusIndicator.classList.add('bg-green-500');
+                    statusText.textContent = 'Connected to Bridge';
+                    logMessage('Connected to WebSocket bridge.');
+                    // Auto-send config if values exist
+                    if(onyxIpInput.value && onyxPortInput.value) {
+                        connectBtn.click();
+                    }
+                };
+
+                ws.onclose = () => {
+                    statusIndicator.classList.remove('bg-green-500');
+                    statusIndicator.classList.add('bg-red-500', 'animate-pulse');
+                    statusText.textContent = 'Disconnected';
+                    logMessage('Disconnected. Will try to reconnect...', 'error');
+                    setTimeout(initWebSocket, 3000); // Attempt to reconnect after 3 seconds
+                };
+
+                ws.onerror = (error) => {
+                    logMessage('WebSocket error. See console.', 'error');
+                    console.error('WebSocket Error:', error);
+                    ws.close();
+                };
+
+                ws.onmessage = (event) => {
+                    const data = JSON.parse(event.data);
+                    switch(data.type) {
+                        case 'log':
+                            logMessage(`[Bridge] ${data.message}`, data.level);
+                            break;
+                        case 'playbackState':
+                            const pbButton = document.querySelector(`[data-playback-id='${data.buttonIndex}']`);
+                            if (pbButton) {
+                                pbButton.classList.toggle('btn-go', data.state === "Go");
+                            }
+                            break;
+                        case 'commandLineUpdate':
+                            commandLineText.textContent = data.text;
+                            break;
+                        case 'grandMasterUpdate':
+                            const gmValue = Math.round(data.value * 100);
+                            grandMaster.value = gmValue;
+                            grandMasterValue.textContent = `${gmValue}%`;
+                            break;
+                        case 'blackoutUpdate':
+                            blackoutBtn.classList.toggle('btn-blackout-active', data.active);
+                            break;
+                    }
+                };
+            }
+
+            function logMessage(message, type = 'info') {
+                const logEntry = document.createElement('div');
+                const color = type === 'error' ? 'text-red-400' : 'text-gray-400';
+                logEntry.className = color;
+                logEntry.textContent = `> ${message}`;
+                activityLog.appendChild(logEntry);
+                activityLog.scrollTop = activityLog.scrollHeight;
+            }
+
+            function sendCommand(command, value) {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'osc', command, value }));
+                } else {
+                    logMessage('Cannot send command: Not connected.', 'error');
+                }
+            }
+
+            connectBtn.addEventListener('click', () => {
+                const ip = onyxIpInput.value;
+                const port = parseInt(onyxPortInput.value, 10);
+                const listenPort = parseInt(listenPortInput.value, 10);
+                if (ip && port && listenPort) {
+                    ws.send(JSON.stringify({ type: 'config', ip, port, listenPort }));
+                    logMessage(`Config sent for ONYX at ${ip}:${port}, listening on ${listenPort}`);
+                } else {
+                    logMessage('Please enter a valid IP and Ports.', 'error');
+                }
+            });
+
+            grandMaster.addEventListener('input', () => {
+                const level = parseInt(grandMaster.value, 10);
+                grandMasterValue.textContent = `${level}%`;
+                // Onyx Grand Master is on /Mx/fader/255 and expects a value from 0-255
+                sendCommand('/Mx/fader/255', Math.round(level / 100 * 255));
+            });
+
+            blackoutBtn.addEventListener('click', () => {
+                 // Onyx Blackout is /Mx/button/5505 and is a momentary press
+                sendCommand('/Mx/button/5505', 1); 
+                setTimeout(() => sendCommand('/Mx/button/5505', 0), 100);
+            });
+
+            // Generate Playback Buttons (assuming Page 1, Buttons 1-10)
+            for (let i = 1; i <= 10; i++) {
+                const button = document.createElement('button');
+                button.textContent = i;
+                button.dataset.playbackId = i;
+                button.className = 'playback-btn bg-gray-600 hover:bg-gray-500 text-white font-bold py-3 px-2 rounded-md transition duration-300';
+                button.addEventListener('click', () => {
+                    const oscPath = `/Mx/playback/page1/${i-1}/Go`;
+                    sendCommand(oscPath, 1); // Send Go command (momentary)
+                });
+                playbackButtonsContainer.appendChild(button);
+            }
+
+            // Cuelist Controls (for the currently selected cuelist)
+            document.querySelectorAll('.cuelist-btn').forEach(button => {
+                button.addEventListener('click', () => {
+                    const action = button.dataset.action;
+                    sendCommand(`/Mx/Go`, 1); // This is a generic GO. Can be adapted.
+                    logMessage(`Sent main "${action}" command`);
+                });
+            });
+
+            // Initial WebSocket connection
+            initWebSocket();
+        });
+    </script>
+</body>
+</html>
+
